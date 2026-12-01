@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Logo } from "@/components/brand/logo";
+import { LaunchHeader } from "@/components/launch/launch-header";
 import { SITE } from "@/lib/site";
 
 /**
@@ -25,16 +25,12 @@ import { SITE } from "@/lib/site";
 export function PrelaunchChrome({ children }: { children: React.ReactNode }) {
   return (
     <div className="pl-safe-left pr-safe-right">
-      <header className="pt-safe-top">
-        <div className="mx-auto flex h-16 max-w-3xl items-center px-4 sm:px-6">
-          <Logo />
-        </div>
-      </header>
+      <LaunchHeader />
 
       <main id="main">{children}</main>
 
-      <footer className="mt-16 border-t border-border pb-safe-bottom">
-        <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
+      <footer className="border-t border-border pb-safe-bottom">
+        <div className="shell py-8">
           <nav
             aria-label="Footer"
             className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm"

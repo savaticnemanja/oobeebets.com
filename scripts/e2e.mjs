@@ -1179,10 +1179,11 @@ console.log("\nWaitlist, change password and profile pictures");
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   // The homepage is main's launch page: the launch-list box (Resend, so not
-  // submitted here) and a way in for anyone with an account.
+  // submitted here) and a way in for anyone with an account. The box is the
+  // one under the headline; the same form closes the page, under its own ids.
   await page.goto(`${APP_URL}/`);
   check(
-    (await page.getByText("Launching soon").first().isVisible()) && (await page.locator('form input[type="email"]').count()) === 1,
+    (await page.getByText("Launching soon").first().isVisible()) && (await page.locator("#signup #waitlist-email").count()) === 1,
     "the homepage is the launch page with its email box",
   );
   check((await page.locator('a[href="/login"]', { hasText: "Sign in" }).count()) === 1, "the homepage links to sign in");
@@ -1263,10 +1264,10 @@ console.log("\nWaitlist, change password and profile pictures");
   {
     const homeEmail = `e2e-home-${Date.now()}@example.com`;
     await page.goto(`${APP_URL}/`);
-    await hydrated(page, 'form input[type="email"]');
-    await page.fill('form input[type="email"]', homeEmail);
+    await hydrated(page, "#waitlist-email");
+    await page.fill("#waitlist-email", homeEmail);
     await page.waitForTimeout(1700);
-    await page.getByRole("button", { name: "Join the waitlist" }).click();
+    await page.locator("#signup").getByRole("button", { name: "Join the waitlist" }).click();
     await page.getByText("Check your inbox").first().waitFor({ timeout: 10000 });
     let joined;
     for (let i = 0; i < 40 && !joined; i++) {
@@ -1283,7 +1284,7 @@ console.log("\nWaitlist, change password and profile pictures");
     const [{ confirmed_at: afterOpen }] = await sql`select confirmed_at from waitlist where email = ${homeEmail}`;
     check(afterOpen === null, "opening the confirm link alone confirms nothing");
     await page.getByRole("button", { name: "Confirm my place" }).click();
-    await page.getByText("You're on the list").waitFor({ timeout: 10000 });
+    await page.getByRole("heading", { name: /You.re in/ }).waitFor({ timeout: 10000 });
     const [{ confirmed_at: afterClick }] = await sql`select confirmed_at from waitlist where email = ${homeEmail}`;
     check(afterClick !== null, "the button confirms it");
     await page.getByRole("link", { name: "Answer the questions" }).click();
@@ -1304,11 +1305,11 @@ console.log("\nWaitlist, change password and profile pictures");
   // on the homepage box (whose real path needs Resend, so a success here can
   // only be the decoy's) and on the application.
   await page.goto(`${APP_URL}/`);
-  await hydrated(page, 'form input[type="email"]');
-  await page.locator('input[name="website"]').evaluate((el) => (el.value = "http://spam.example"));
-  await page.fill('form input[type="email"]', `e2e-bot-${Date.now()}@example.com`);
+  await hydrated(page, "#waitlist-email");
+  await page.locator('#signup input[name="website"]').evaluate((el) => (el.value = "http://spam.example"));
+  await page.fill("#waitlist-email", `e2e-bot-${Date.now()}@example.com`);
   await page.waitForTimeout(1700);
-  await page.getByRole("button", { name: "Join the waitlist" }).click();
+  await page.locator("#signup").getByRole("button", { name: "Join the waitlist" }).click();
   check(
     await page.getByText("Check your inbox").first().waitFor({ timeout: 10000 }).then(() => true, () => false),
     "a bot filling the homepage decoy is told it worked",

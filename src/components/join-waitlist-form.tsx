@@ -15,7 +15,14 @@ import { SpamGuardFields } from "@/components/spam-guard-fields";
  * confirmation link is used — lib/waitlist.ts). `formToken` comes from the
  * page (issueFormToken) — see lib/spam-guard.ts.
  */
-export function JoinWaitlistForm({ formToken }: { formToken: string }) {
+export function JoinWaitlistForm({
+  formToken,
+  idPrefix = "waitlist",
+}: {
+  formToken: string;
+  /** Element ids are built from this, so the form can appear twice on a page. */
+  idPrefix?: string;
+}) {
   const [state, formAction, pending] = useActionState(joinWaitlistAction, null);
 
   // Controlled only so the confirmation can name the address back. It is the
@@ -23,20 +30,20 @@ export function JoinWaitlistForm({ formToken }: { formToken: string }) {
   // one that got it", and it catches a typo while the visitor still cares.
   const [email, setEmail] = React.useState("");
 
-  if (state?.ok) return <Joined email={email} />;
+  if (state?.ok) return <Joined email={email} idPrefix={idPrefix} />;
 
-  const errorId = state && !state.ok ? "waitlist-error" : undefined;
+  const errorId = state && !state.ok ? `${idPrefix}-error` : undefined;
 
   return (
     <form action={formAction} className="mt-8">
       <SpamGuardFields token={formToken} />
       <div className="flex flex-col gap-3 sm:flex-row">
         <div className="flex-1">
-          <Label htmlFor="waitlist-email" className="sr-only">
+          <Label htmlFor={`${idPrefix}-email`} className="sr-only">
             Email address
           </Label>
           <Input
-            id="waitlist-email"
+            id={`${idPrefix}-email`}
             name="email"
             type="email"
             autoComplete="email"
@@ -88,7 +95,7 @@ export function JoinWaitlistForm({ formToken }: { formToken: string }) {
  * regardless: a screen reader user who just submitted is otherwise parked on a
  * button that no longer exists.
  */
-function Joined({ email }: { email: string }) {
+function Joined({ email, idPrefix }: { email: string; idPrefix: string }) {
   const ref = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
@@ -102,7 +109,7 @@ function Joined({ email }: { email: string }) {
     <div
       ref={ref}
       tabIndex={-1}
-      aria-labelledby="waitlist-joined"
+      aria-labelledby={`${idPrefix}-joined`}
       className="card-hairline brand-glow animate-rise mt-8 flex items-start gap-4 p-5 focus:outline-none"
     >
       <span className="mt-0.5 shrink-0 rounded-full bg-hit-dim p-2 text-hit">
@@ -111,7 +118,7 @@ function Joined({ email }: { email: string }) {
 
       <div className="min-w-0">
         <h2
-          id="waitlist-joined"
+          id={`${idPrefix}-joined`}
           className="text-base font-semibold tracking-tight text-fg"
         >
           Check your inbox
