@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowDown, MessagesSquare, ListOrdered, Sparkles } from "lucide-react";
+import { ArrowDown, Check, MessagesSquare, ListOrdered, Plus, Sparkles } from "lucide-react";
 import { redirect } from "next/navigation";
 import { getAuth } from "@/lib/auth";
 import { issueFormToken } from "@/lib/spam-guard";
@@ -12,6 +12,8 @@ import { getLocale, localeConfig } from "@/lib/i18n/config";
 import { Button } from "@/components/ui/button";
 import { AppShowcase } from "@/components/launch/app-showcase";
 import { JoinLink } from "@/components/launch/join-link";
+import { Reveal } from "@/components/launch/reveal";
+import { DrawnRing } from "@/components/brand/drawn-ring";
 import { HowItWorks } from "@/components/launch/how-it-works";
 import { StickyJoin } from "@/components/launch/sticky-join";
 import { StoryReveal } from "@/components/launch/story-reveal";
@@ -87,6 +89,15 @@ function structuredData(): string {
         inLanguage: locale.tag,
         publisher: { "@id": organizationId },
       },
+      {
+        "@type": "FAQPage",
+        "@id": appUrl("/#faq"),
+        mainEntity: FAQ.map(({ q, a }) => ({
+          "@type": "Question",
+          name: q,
+          acceptedAnswer: { "@type": "Answer", text: a },
+        })),
+      },
     ],
   });
 }
@@ -104,6 +115,48 @@ const STORY = {
   story:
     "That was Ben’s only question when our founders, Anthony and Kashi, walked into his college apartment and showed him the SSA framework. They had not tried it up to that point, but the rest is history, and oobee bets was born.",
 };
+
+/**
+ * Questions people ask before they leave an email. Every answer is something
+ * the site already stands behind (the footer's 21+ and no-wagers lines, the
+ * privacy policy, how picks are graded); launch date and price stay unsaid
+ * until they're decided. Rendered on the page and as FAQPage structured data,
+ * so the two can never disagree.
+ */
+const FAQ: { q: string; a: string }[] = [
+  {
+    q: "What is oobee bets?",
+    a: "Sports betting insights from our own SSA framework. At launch: a pick list of the most likely outcomes of each game, and a community to talk through what’s been working.",
+  },
+  {
+    q: "What is the SSA framework?",
+    a: "Our own framework for predictive modeling, built to handle new types of data. We didn’t build it for betting; sports betting is the first place we’re putting it to work.",
+  },
+  {
+    q: "When do you launch?",
+    a: "We’re in the final stages of development. Join the list and you’ll hear the day there’s a place for you, before anyone else.",
+  },
+  {
+    q: "Which sports do you cover?",
+    a: "The NFL first: game bets (spreads, totals and moneylines) and player props.",
+  },
+  {
+    q: "How are picks graded?",
+    a: "Every pick is published with its price and stake before the game starts, then graded against the real final score. Wins and losses both stay on the record.",
+  },
+  {
+    q: "How much will it cost?",
+    a: "We’ll share pricing at launch, and people on the list hear it first.",
+  },
+  {
+    q: "Do you take bets?",
+    a: "No. oobee bets sells information and opinion, not wagers: we don’t take bets, hold funds or act as a bookmaker. It’s for people 21 and over, and every pick can lose.",
+  },
+  {
+    q: "What do you do with my email?",
+    a: "We use it to tell you when there’s a place for you, plus the odd update. We don’t sell it or share it with advertisers, and you can unsubscribe in one click.",
+  },
+];
 
 type Service = {
   title: string;
@@ -209,20 +262,24 @@ export default async function PrelaunchPage() {
       {/* ------------------------------------------------ how it works */}
       <section id="how" aria-labelledby="how-heading" className="border-t border-border">
         <div className="shell grid gap-12 pb-12 pt-24 sm:pt-32 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-16">
-          <h2 id="how-heading" className="text-4xl font-semibold tracking-[-0.03em] sm:text-5xl lg:sticky lg:top-24 lg:self-start">
-            How it works
-          </h2>
+          <Reveal className="lg:sticky lg:top-24 lg:self-start">
+            <h2 id="how-heading" className="text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">
+              How it works
+            </h2>
+          </Reveal>
 
           <div>
             {/* The problem first: without it, "settled in public" is a
                 promise about nothing. */}
-            <p className="max-w-[22ch] text-balance text-3xl font-semibold leading-[1.1] tracking-[-0.03em] text-fg sm:text-5xl">
-              Everyone&rsquo;s a genius <span className="text-brand">after the game.</span>
-            </p>
-            <p className="mt-6 max-w-[52ch] text-pretty text-base leading-relaxed text-fg-muted sm:text-lg">
-              Tipsters screenshot the winners and quietly delete the rest. We built oobee bets so
-              that can&rsquo;t happen. Here is one game, followed from the news to the final score.
-            </p>
+            <Reveal>
+              <p className="max-w-[22ch] text-balance text-3xl font-semibold leading-[1.1] tracking-[-0.03em] text-fg sm:text-5xl">
+                Everyone&rsquo;s a genius <span className="text-brand">after the game.</span>
+              </p>
+              <p className="mt-6 max-w-[52ch] text-pretty text-base leading-relaxed text-fg-muted sm:text-lg">
+                Tipsters screenshot the winners and quietly delete the rest. We built oobee bets so
+                that can&rsquo;t happen. Here is one game, followed from the news to the final score.
+              </p>
+            </Reveal>
 
             <div className="mt-10 sm:mt-14">
               <HowItWorks />
@@ -234,18 +291,20 @@ export default async function PrelaunchPage() {
       {/* ---------------------------------------------------- about us */}
       <section id="about" aria-labelledby="about-heading" className="border-t border-border">
         <div className="shell grid gap-12 py-24 sm:py-32 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-16">
-          <h2 id="about-heading" className="text-4xl font-semibold tracking-[-0.03em] sm:text-5xl lg:sticky lg:top-24 lg:self-start">
-            About us
-          </h2>
+          <Reveal className="lg:sticky lg:top-24 lg:self-start">
+            <h2 id="about-heading" className="text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">
+              About us
+            </h2>
+          </Reveal>
 
           <div>
             <StoryReveal {...STORY} />
 
-            <ul className="mt-20 grid grid-cols-3 gap-3 sm:mt-28 sm:gap-6" aria-label="The team">
+            <Reveal as="ul" className="mt-20 grid grid-cols-3 gap-3 sm:mt-28 sm:gap-6" stagger={0.1} aria-label="The team">
               {TEAM.map((m) => (
                 <TeamCard key={m.name} member={m} />
               ))}
-            </ul>
+            </Reveal>
           </div>
         </div>
       </section>
@@ -253,44 +312,111 @@ export default async function PrelaunchPage() {
       {/* ------------------------------------------------- our services */}
       <section id="services" aria-labelledby="services-heading" className="border-t border-border">
         <div className="shell grid gap-12 py-24 sm:py-32 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-16">
-          <h2 id="services-heading" className="text-4xl font-semibold tracking-[-0.03em] sm:text-5xl lg:sticky lg:top-24 lg:self-start">
-            Our services
-          </h2>
+          <Reveal className="lg:sticky lg:top-24 lg:self-start">
+            <h2 id="services-heading" className="text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">
+              Our services
+            </h2>
+          </Reveal>
 
           <div>
-            <p className="max-w-[30ch] text-balance text-2xl font-medium leading-snug tracking-[-0.02em] text-fg sm:text-[2.125rem] sm:leading-[1.2]">
-              oobee bets offers sports betting insights based on our novel{" "}
-              <span className="text-brand">SSA framework.</span>
-            </p>
-            <p className="mt-6 max-w-[62ch] text-pretty text-base leading-relaxed text-fg-muted sm:text-lg">
-              We didn&rsquo;t start out in sports betting. We saw an opportunity for a new
-              framework to handle new types of data, for all types of predictive modeling.
-            </p>
+            <Reveal>
+              <p className="max-w-[30ch] text-balance text-2xl font-medium leading-snug tracking-[-0.02em] text-fg sm:text-[2.125rem] sm:leading-[1.2]">
+                oobee bets offers sports betting insights based on our novel{" "}
+                <span className="text-brand">SSA framework.</span>
+              </p>
+              <p className="mt-6 max-w-[62ch] text-pretty text-base leading-relaxed text-fg-muted sm:text-lg">
+                We didn&rsquo;t start out in sports betting. We saw an opportunity for a new
+                framework to handle new types of data, for all types of predictive modeling.
+              </p>
+            </Reveal>
             {/* TODO(owner): how the idea for the SSA framework came about goes here. */}
 
-            <ol className="mt-16 border-t border-border sm:mt-20">
+            <Reveal as="ol" className="mt-16 border-t border-border sm:mt-20" stagger={0.1}>
               {SERVICES.map((s) => (
                 <ServiceRow key={s.title} service={s} />
               ))}
-            </ol>
+            </Reveal>
           </div>
         </div>
       </section>
 
       {/* -------------------------------------------------------- close */}
+      {/* The confirm page's shape and feel: the ring drawing itself, a big
+          two-tone line, the form, then what happens next as a hairline list. */}
       <section id="join" aria-labelledby="close-heading" className="border-t border-border">
-        <div className="shell grid gap-6 py-24 sm:py-32 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:items-end lg:gap-16">
-          <h2 id="close-heading" className="max-w-[17ch] text-balance text-4xl font-semibold leading-[1.05] tracking-[-0.03em] sm:text-6xl">
-            Every pick, settled in public. <span className="text-brand">Be first through the door.</span>
-          </h2>
-          {/* The page's one form: the hero's button, the Sign up tab and the
-              phone's sticky bar all lead here. */}
-          <JoinWaitlistForm formToken={issueFormToken()} />
+        <div className="shell grid gap-20 py-24 sm:py-32 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-16 xl:gap-24">
+          <Reveal className="max-w-2xl">
+            <DrawnRing play="scroll" />
+            <h2 id="close-heading" className="mt-8 text-balance text-[2.75rem] font-semibold leading-[1.02] tracking-[-0.035em] sm:text-7xl">
+              Be first <span className="text-brand">through the door.</span>
+            </h2>
+            <p className="mt-6 max-w-xl text-pretty text-base leading-relaxed text-fg-muted sm:text-lg">
+              Every pick, settled in public. Leave your email and you&rsquo;ll hear the day oobee
+              bets opens.
+            </p>
+            {/* The page's one form: the hero's button, the Sign up tab and the
+                phone's sticky bar all lead here. */}
+            <div className="max-w-xl">
+              <JoinWaitlistForm formToken={issueFormToken()} hint={false} />
+            </div>
+            <div className="mt-14 max-w-xl">
+              <h3 className="text-sm font-medium text-fg">What happens next</h3>
+              <ul className="mt-4 border-t border-border">
+                {[
+                  "We’ll email you a link to confirm. Until you press it, you’re not on the list.",
+                  "Then we’ll email you the day there’s a place for you.",
+                  "The odd update before then. No picks, no spam, and unsubscribe in one click.",
+                ].map((line) => (
+                  <li key={line} className="flex items-start gap-3 border-b border-border py-4 text-base text-fg-muted">
+                    <Check className="mt-1 size-4 shrink-0 text-brand" aria-hidden="true" />
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </Reveal>
+
+          <Faq />
         </div>
       </section>
 
       <StickyJoin />
     </>
+  );
+}
+
+/**
+ * Native <details>: opens with a click, Enter or Space, needs no script, and
+ * find-in-page searches the answers. The answer rises in each time it opens
+ * (it re-enters layout, so the keyframe replays). Top-padded on wide screens
+ * so its heading lines up with "Be first through the door." beside it.
+ */
+function Faq() {
+  return (
+    // First on a phone, so the questions are answered before the form asks;
+    // beside the form, on the right, from lg up.
+    <div className="order-first lg:order-none lg:pt-28">
+      <Reveal stagger={0.05}>
+        <h3 id="faq-heading" className="text-2xl font-semibold tracking-[-0.02em] text-fg sm:text-3xl">
+          Questions, <span className="text-brand">answered.</span>
+        </h3>
+        {FAQ.map(({ q, a }, i) => (
+          <details
+            key={q}
+            className={cn("group border-b border-border", i === 0 && "mt-6 border-t")}
+          >
+            <summary className="-mx-3 flex cursor-pointer list-none items-center justify-between gap-6 rounded-md px-3 py-5 text-base font-medium text-fg transition-colors hover:text-brand sm:text-lg [&::-webkit-details-marker]:hidden">
+              {q}
+              <Plus
+                className="size-4 shrink-0 text-brand transition-transform duration-300 group-open:rotate-45 motion-reduce:transition-none"
+                aria-hidden="true"
+              />
+            </summary>
+            <p className="animate-rise max-w-[60ch] pb-6 text-pretty text-base leading-relaxed text-fg-muted">{a}</p>
+          </details>
+        ))}
+      </Reveal>
+    </div>
   );
 }
 

@@ -15,7 +15,9 @@ export function JoinLink({ onClick, ...props }: React.ComponentProps<"a">) {
     if (!section || !input || e.defaultPrevented) return;
     e.preventDefault();
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    section.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+    // The field, not the section: on a phone the FAQ comes first in it, and
+    // centring the whole section would leave the form below the fold.
+    input.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
     // Focus without a second jump; the scroll above is already on its way.
     window.setTimeout(() => input.focus({ preventScroll: true }), reduced ? 0 : 500);
   };

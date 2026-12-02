@@ -2,13 +2,14 @@
 
 import * as React from "react";
 import { useActionState } from "react";
-import { Check, ListPlus, Loader2 } from "lucide-react";
+import { ListPlus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { joinWaitlistAction } from "@/app/actions/waitlist";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SpamGuardFields } from "@/components/spam-guard-fields";
+import { DrawnRing } from "@/components/brand/drawn-ring";
 
 /**
  * The homepage's box: an email onto the waitlist (unconfirmed until its
@@ -18,10 +19,13 @@ import { SpamGuardFields } from "@/components/spam-guard-fields";
 export function JoinWaitlistForm({
   formToken,
   idPrefix = "waitlist",
+  hint = true,
 }: {
   formToken: string;
   /** Element ids are built from this, so the form can appear twice on a page. */
   idPrefix?: string;
+  /** The small print under the field. Off where the page lists the same steps. */
+  hint?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(joinWaitlistAction, null);
 
@@ -72,10 +76,12 @@ export function JoinWaitlistForm({
         </p>
       )}
 
-      <p className="mt-3 text-xs leading-relaxed text-fg-subtle">
-        We&rsquo;ll ask you to confirm, then email you the day there&rsquo;s a place for you,
-        with the odd update before. No picks, no spam, unsubscribe in one click.
-      </p>
+      {hint && (
+        <p className="mt-3 text-xs leading-relaxed text-fg-subtle">
+          We&rsquo;ll ask you to confirm, then email you the day there&rsquo;s a place for you,
+          with the odd update before. No picks, no spam, unsubscribe in one click.
+        </p>
+      )}
     </form>
   );
 }
@@ -106,25 +112,25 @@ function Joined({ email, idPrefix }: { email: string; idPrefix: string }) {
   }, []);
 
   return (
-    <div
-      ref={ref}
-      tabIndex={-1}
-      aria-labelledby={`${idPrefix}-joined`}
-      className="card-hairline brand-glow animate-rise mt-8 flex items-start gap-4 p-5 focus:outline-none"
-    >
-      <span className="mt-0.5 shrink-0 rounded-full bg-hit-dim p-2 text-hit">
-        <Check className="size-5" aria-hidden="true" />
-      </span>
-
-      <div className="min-w-0">
+    // The confirm page's moment, in miniature: the ring draws itself closed
+    // with a check inside, and the heading and the address rise after it.
+    <div ref={ref} tabIndex={-1} aria-labelledby={`${idPrefix}-joined`} className="mt-8 focus:outline-none">
+      <div className="flex items-center gap-4">
+        <DrawnRing check className="size-12 shrink-0 sm:size-14" />
         <h2
           id={`${idPrefix}-joined`}
-          className="text-base font-semibold tracking-tight text-fg"
+          className="animate-rise text-3xl font-semibold tracking-[-0.03em] text-fg sm:text-4xl"
+          style={{ animationDelay: "200ms" }}
         >
-          Check your inbox
+          Check your inbox.
         </h2>
+      </div>
 
-        <p className="mt-1.5 text-sm leading-relaxed text-fg-muted">
+      <div className="min-w-0">
+        <p
+          className="animate-rise mt-4 max-w-xl text-pretty text-base leading-relaxed text-fg-muted"
+          style={{ animationDelay: "260ms" }}
+        >
           {email ? (
             <>
               We&rsquo;ve sent a link to{" "}

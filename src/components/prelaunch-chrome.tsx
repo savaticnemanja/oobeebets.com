@@ -54,9 +54,22 @@ export function PrelaunchChrome({ children }: { children: React.ReactNode }) {
             afford to lose.
           </p>
 
-          <p className="mt-4 text-xs text-fg-subtle">
-            &copy; {new Date().getFullYear()} {SITE.name}. All rights reserved.
-          </p>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-fg-subtle">
+            <p>
+              &copy; {new Date().getFullYear()} {SITE.name}. All rights reserved.
+            </p>
+            <p>
+              Developed by{" "}
+              <a
+                href="https://nemanjas.dev"
+                target="_blank"
+                rel="noopener"
+                className="text-fg-muted underline-offset-4 transition-colors hover:text-brand hover:underline"
+              >
+                nemanjas.dev
+              </a>
+            </p>
+          </div>
         </div>
       </footer>
     </div>

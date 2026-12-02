@@ -5,12 +5,9 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Link2, Loader2, Share2 } from "lucide-react";
 import { toast } from "sonner";
-import gsap from "gsap";
-import { useGSAP } from "@gsap/react";
 import { confirmWaitlistAction, type ConfirmState } from "@/app/actions/waitlist";
 import { Button } from "@/components/ui/button";
-
-gsap.registerPlugin(useGSAP);
+import { DrawnRing } from "@/components/brand/drawn-ring";
 
 /**
  * The confirmation page's whole body: the ask, then (once confirmed) the
@@ -76,7 +73,7 @@ function Confirmed({ email, answered }: { email: string; answered: boolean }) {
 
   return (
     <div>
-      <ConfirmedMark />
+      <DrawnRing check />
 
       <h1
         ref={heading}
@@ -145,50 +142,6 @@ function Confirmed({ email, answered }: { email: string; answered: boolean }) {
         </div>
       </section>
     </div>
-  );
-}
-
-/**
- * The brand ring drawing itself closed, then a check inside it: the one
- * moment on this page. Static with reduced motion.
- */
-function ConfirmedMark() {
-  const root = React.useRef<SVGSVGElement>(null);
-
-  useGSAP(
-    () => {
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      const ring = root.current!.querySelector<SVGCircleElement>("[data-ring]")!;
-      const check = root.current!.querySelector<SVGPathElement>("[data-check]")!;
-      const ringLen = ring.getTotalLength();
-      const checkLen = check.getTotalLength();
-      gsap
-        .timeline()
-        .fromTo(ring, { strokeDasharray: ringLen, strokeDashoffset: ringLen }, { strokeDashoffset: 0, duration: 0.9, ease: "expo.out" })
-        .fromTo(
-          check,
-          { strokeDasharray: checkLen, strokeDashoffset: checkLen },
-          { strokeDashoffset: 0, duration: 0.35, ease: "power2.out" },
-          0.45,
-        );
-    },
-    { scope: root },
-  );
-
-  return (
-    <svg ref={root} viewBox="0 0 80 80" className="size-16 sm:size-20" aria-hidden="true">
-      {/* Starts at the top and runs clockwise, like the intake meter. */}
-      <circle data-ring="" cx="40" cy="40" r="30" fill="none" stroke="var(--color-brand)" strokeWidth="10" transform="rotate(-90 40 40)" />
-      <path
-        data-check=""
-        d="M28 41 l8 8 l16 -18"
-        fill="none"
-        stroke="var(--color-fg)"
-        strokeWidth="4.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
   );
 }
 

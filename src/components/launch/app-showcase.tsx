@@ -44,7 +44,7 @@ export function AppShowcase() {
             outer element, the entrance on the inner one: a CSS animation with
             fill-mode `both` holds its last transform and would override
             GSAP's on the same element. */}
-        <div data-window="" className="relative ml-[16%] w-[100%] sm:ml-[4%] sm:w-[100%] lg:ml-[6%] lg:w-[104%]">
+        <div data-window="" className="relative ml-[-8%] w-[100%] sm:ml-0 sm:w-[94%] lg:w-[98%]">
           <div className="animate-rise" style={{ animationDelay: "160ms" }}>
             <Macbook
               src="/launch/app-desktop.png"
@@ -54,8 +54,9 @@ export function AppShowcase() {
         </div>
 
         {/* Phone: large and in front on a phone-sized page; at the laptop's
-            lower-left corner from sm up. */}
-        <div data-phone="" className="absolute bottom-0 left-[-2%] w-[54%] sm:left-[5%] sm:w-[27%] lg:left-[6%] lg:w-[27%]">
+            lower-right corner from sm up, turned mirror to the laptop so the
+            two face each other. */}
+        <div data-phone="" className="absolute bottom-0 right-[1%] w-[54%] sm:right-0 sm:w-[27%] lg:right-0 lg:w-[27%] xl:right-[-4%]">
           <div className="animate-rise" style={{ animationDelay: "280ms" }}>
             <Iphone
               src="/launch/app-phone.png"
@@ -100,7 +101,7 @@ function Iphone({ src, alt }: { src: string; alt: string }) {
       />
 
       <div
-        className="relative [transform-style:preserve-3d] [transform:rotateX(10deg)_rotateY(24deg)_rotateZ(-5deg)]"
+        className="relative [transform-style:preserve-3d] [transform:rotateX(10deg)_rotateY(-24deg)_rotateZ(5deg)]"
         style={{ aspectRatio: `1 / ${BODY_RATIO}` }}
       >
         {/* Thickness: titanium layers stepping back, the last one the back plate. */}

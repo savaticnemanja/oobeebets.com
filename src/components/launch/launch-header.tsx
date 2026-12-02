@@ -18,14 +18,15 @@ type SectionId = "signup" | "how" | "about" | "services";
  * the sections that light it as they're read; `short` is the label on a
  * phone, where four full labels don't fit beside the logo.
  *
- * Sign up goes to the one form, at the foot of the page, and is lit both at
- * the top (the hero, whose button leads there) and once the form is reached.
+ * Sign up comes last, like the section it leads to: the one form, at the foot
+ * of the page. On the hero no tab is lit; the hero's own button is the call to
+ * action there.
  */
 export const LAUNCH_SECTIONS: { id: SectionId; label: string; short: string; href: string; watch: string[] }[] = [
-  { id: "signup", label: "Sign up", short: "Join", href: "#join", watch: ["signup", "join"] },
   { id: "how", label: "How it works", short: "How it works", href: "#how", watch: ["how"] },
   { id: "about", label: "About us", short: "About", href: "#about", watch: ["about"] },
   { id: "services", label: "Our services", short: "Services", href: "#services", watch: ["services"] },
+  { id: "signup", label: "Sign up", short: "Join", href: "#join", watch: ["join"] },
 ];
 
 /**
@@ -67,7 +68,7 @@ export function LaunchHeader() {
 }
 
 function SectionTabs() {
-  const [active, setActive] = React.useState<SectionId>("signup");
+  const [active, setActive] = React.useState<SectionId | null>(null);
   const [measureKey, setMeasureKey] = React.useState(0);
   const nav = React.useRef<HTMLElement>(null);
   const pill = React.useRef<HTMLSpanElement>(null);
@@ -95,6 +96,18 @@ function SectionTabs() {
         });
       });
     });
+    // Back on the hero: nothing lit.
+    const hero = document.getElementById("signup");
+    if (hero) {
+      ScrollTrigger.create({
+        trigger: hero,
+        start: "top top",
+        end: "bottom 45%",
+        onToggle: (self) => {
+          if (self.isActive) setActive(null);
+        },
+      });
+    }
 
     const onResize = () => setMeasureKey((k) => k + 1);
     window.addEventListener("resize", onResize);
@@ -103,9 +116,15 @@ function SectionTabs() {
 
   useGSAP(
     () => {
-      const link = links.current[active];
       const el = pill.current;
-      if (!link || !el) return;
+      if (!el) return;
+      // No section lit: the pill fades where it stands.
+      if (active === null) {
+        gsap.to(el, { opacity: 0, duration: 0.3, overwrite: true });
+        return;
+      }
+      const link = links.current[active];
+      if (!link) return;
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const to = { x: link.offsetLeft, width: link.offsetWidth, opacity: 1 };
       if (!ready || reduced) {
@@ -142,7 +161,7 @@ function SectionTabs() {
                 aria-current={current ? "location" : undefined}
                 className={cn(
                   "relative block whitespace-nowrap rounded-full px-2.5 py-1.5 text-[13px] font-medium transition-colors duration-300 sm:px-3.5 sm:text-sm lg:px-4",
-                  current ? "text-black" : "text-fg-muted hover:text-fg",
+                  current ? "text-black" : id === "signup" ? "text-brand hover:text-brand-bright" : "text-fg-muted hover:text-fg",
                   current && !ready && "bg-brand",
                 )}
               >

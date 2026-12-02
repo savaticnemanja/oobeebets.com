@@ -240,11 +240,6 @@ export function HowItWorks() {
       // Opts the steps into dimming until they're read (see the li classes).
       el.classList.add("js-steps");
 
-      // Each step lights as it crosses the reading line.
-      el.querySelectorAll<HTMLElement>("[data-step]").forEach((step) => {
-        ScrollTrigger.create({ trigger: step, start: "top 72%", end: "bottom 72%", toggleClass: "is-active" });
-      });
-
       // Ambient: the ticker and the signals run on their own clocks, and
       // only while the section is on screen.
       const ticker = gsap.to("[data-ticker]", { x: -SEQ_W, duration: SEQ_W / 34, ease: "none", repeat: -1 });
@@ -280,31 +275,50 @@ export function HowItWorks() {
       gsap.set(out, { strokeDasharray: outLen });
       gsap.set(settle, { strokeDasharray: settleLen });
 
-      const tl = gsap.timeline({ defaults: { ease: "power2.out" } });
-      // 1. Reading: the meter fills.
-      tl.fromTo(meter, { strokeDashoffset: circ }, { strokeDashoffset: 0, duration: 1, ease: "none" }, 0)
-        // 2. Deciding: the feed steps back, the ring takes the weight and
-        //    puts out the pick.
-        .to(["[data-ticker-wrap]", "[data-signals]"], { opacity: 0.35, duration: 0.3 }, 1)
-        .to("[data-ring]", { scale: 0.92, duration: 0.15, ease: "power2.in" }, 1)
-        .to("[data-ring]", { scale: 1, duration: 0.3, ease: "back.out(3)" }, 1.15)
-        .fromTo(out, { strokeDashoffset: outLen }, { strokeDashoffset: 0, duration: 0.2 }, 1.2)
-        .fromTo("[data-pick]", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.4 }, 1.3)
-        // 3. Settling: the final score comes in, and the pick is graded.
-        .fromTo(settle, { strokeDashoffset: settleLen }, { strokeDashoffset: 0, duration: 0.25 }, 2.4)
-        .fromTo("[data-final]", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.4 }, 2.55)
-        .fromTo("[data-won]", { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(2.5)" }, 2.95)
-        .to({}, { duration: 0.3 }, 3.3);
+      // The reading line: where on the screen a step is being read, so where
+      // it lights up and where the stage's story is scrubbed to. On a wide
+      // screen the steps sit beside the stage, read at eye level, just below
+      // the middle. On a phone the pinned stage fills the top half and the
+      // text is read beneath it, lower down. Both the highlight and the
+      // stage use the same line, so the lit step and the picture always agree.
+      const mm = gsap.matchMedia();
+      mm.add({ wide: "(min-width: 1024px)", narrow: "(max-width: 1023.98px)" }, (ctx) => {
+        const line = ctx.conditions?.wide ? "52%" : "70%";
 
-      ScrollTrigger.create({
-        trigger: steps.current,
-        start: "top 72%",
-        end: "bottom 72%",
-        scrub: 0.6,
-        animation: tl,
+        // A step is lit while the reading line runs through it.
+        el.querySelectorAll<HTMLElement>("[data-step]").forEach((step) => {
+          ScrollTrigger.create({ trigger: step, start: `top ${line}`, end: `bottom ${line}`, toggleClass: "is-active" });
+        });
+
+        const tl = gsap.timeline({ defaults: { ease: "power2.out" } });
+        // 1. Reading: the meter fills.
+        tl.fromTo(meter, { strokeDashoffset: circ }, { strokeDashoffset: 0, duration: 1, ease: "none" }, 0)
+          // 2. Deciding: the feed steps back, the ring takes the weight and
+          //    puts out the pick.
+          .to(["[data-ticker-wrap]", "[data-signals]"], { opacity: 0.35, duration: 0.3 }, 1)
+          .to("[data-ring]", { scale: 0.92, duration: 0.15, ease: "power2.in" }, 1)
+          .to("[data-ring]", { scale: 1, duration: 0.3, ease: "back.out(3)" }, 1.15)
+          .fromTo(out, { strokeDashoffset: outLen }, { strokeDashoffset: 0, duration: 0.2 }, 1.2)
+          .fromTo("[data-pick]", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.4 }, 1.3)
+          // 3. Settling: the final score comes in, and the pick is graded.
+          .fromTo(settle, { strokeDashoffset: settleLen }, { strokeDashoffset: 0, duration: 0.25 }, 2.4)
+          .fromTo("[data-final]", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.4 }, 2.55)
+          .fromTo("[data-won]", { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(2.5)" }, 2.95)
+          .to({}, { duration: 0.3 }, 3.3);
+
+        ScrollTrigger.create({
+          trigger: steps.current,
+          start: `top ${line}`,
+          end: `bottom ${line}`,
+          scrub: 0.4,
+          animation: tl,
+        });
       });
 
-      return () => el.classList.remove("js-steps");
+      return () => {
+        mm.revert();
+        el.classList.remove("js-steps");
+      };
     },
     { scope: root },
   );
@@ -316,7 +330,6 @@ export function HowItWorks() {
       <div className="sticky top-14 z-10 -mx-4 bg-bg px-4 pb-3 pt-4 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-10 after:bg-gradient-to-b after:from-bg after:to-transparent sm:-mx-6 sm:px-6 lg:order-2 lg:top-[max(5rem,calc(50vh-17.5rem))] lg:mx-0 lg:self-start lg:bg-transparent lg:px-0 lg:pt-0 lg:after:hidden">
         <figure className="mx-auto w-full max-w-[14.5rem] sm:max-w-[17rem] lg:max-w-none">
           <Stage />
-          <figcaption className="mt-1 text-center text-xs text-fg-muted lg:mt-2">Illustrative example.</figcaption>
         </figure>
       </div>
 
