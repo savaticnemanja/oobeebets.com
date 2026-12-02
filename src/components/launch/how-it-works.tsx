@@ -326,7 +326,7 @@ export function HowItWorks() {
             key={s.title}
             data-step=""
             className={cn(
-              "flex min-h-[44vh] flex-col justify-center py-8 transition-opacity duration-500 lg:min-h-[50vh]",
+              "flex min-h-[24vh] flex-col justify-center py-5 transition-opacity duration-500 lg:min-h-[26vh]",
               // Dimmed until it reaches the reading line; script adds
               // is-active. Without script (no `js-steps`), all read fully.
               "[.js-steps_&:not(.is-active)]:opacity-30",

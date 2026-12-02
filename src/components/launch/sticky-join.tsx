@@ -1,48 +1,36 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp } from "lucide-react";
+import { ArrowDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { JoinLink } from "@/components/launch/join-link";
 
 /**
- * Phones only: once the sign-up form has scrolled away, a "Join the waitlist"
- * bar waits at the bottom of the screen. It steps aside again whenever either
- * form is on screen, so it never sits on top of the thing it points to.
- *
- * Pressing it brings the top form back and puts the cursor in it.
+ * Phones only: once the hero's "Join the waitlist" button has scrolled away,
+ * a bar with the same button waits at the bottom of the screen. It steps
+ * aside again when the hero button or the form itself is on screen, so it
+ * never sits on top of the thing it points to.
  */
 export function StickyJoin() {
   const [show, setShow] = React.useState(false);
 
   React.useEffect(() => {
-    const targets = ["waitlist-email", "waitlist-close-email"]
-      .map((id) => document.getElementById(id)?.closest("form") ?? null)
-      .filter((el): el is HTMLFormElement => el !== null);
-    if (targets.length === 0) return;
+    const cta = document.getElementById("hero-cta");
+    const form = document.getElementById("waitlist-email")?.closest("form") ?? null;
+    const targets = [cta, form].filter((el): el is HTMLElement => el !== null);
+    if (!cta || targets.length === 0) return;
 
     const visible = new Map<Element, boolean>();
-    const io = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((e) => visible.set(e.target, e.isIntersecting));
-        // Hidden while any form is on screen, and before the first one has
-        // been scrolled past at all.
-        const anyVisible = [...visible.values()].some(Boolean);
-        const pastTop = targets[0].getBoundingClientRect().bottom < 0;
-        setShow(!anyVisible && pastTop);
-      },
-      { threshold: 0 },
-    );
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((e) => visible.set(e.target, e.isIntersecting));
+      const anyVisible = [...visible.values()].some(Boolean);
+      // Only once the hero button has gone off the top, not before it.
+      const pastHero = cta.getBoundingClientRect().bottom < 0;
+      setShow(!anyVisible && pastHero);
+    });
     targets.forEach((t) => io.observe(t));
     return () => io.disconnect();
   }, []);
-
-  const join = (e: React.MouseEvent) => {
-    const input = document.getElementById("waitlist-email");
-    if (!input) return;
-    e.preventDefault();
-    input.scrollIntoView({ behavior: "smooth", block: "center" });
-    window.setTimeout(() => input.focus({ preventScroll: true }), 450);
-  };
 
   return (
     <div
@@ -52,15 +40,13 @@ export function StickyJoin() {
       )}
       aria-hidden={!show}
     >
-      <a
-        href="#signup"
-        onClick={join}
+      <JoinLink
         tabIndex={show ? 0 : -1}
         className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand text-base font-semibold text-black shadow-[0_10px_30px_-8px_rgba(0,0,0,0.8),0_0_28px_-10px_var(--color-brand-glow)]"
       >
         Join the waitlist
-        <ArrowUp className="size-4" aria-hidden="true" />
-      </a>
+        <ArrowDown className="size-4" aria-hidden="true" />
+      </JoinLink>
     </div>
   );
 }

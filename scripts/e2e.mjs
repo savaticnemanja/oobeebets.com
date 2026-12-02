@@ -1179,11 +1179,11 @@ console.log("\nWaitlist, change password and profile pictures");
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   // The homepage is main's launch page: the launch-list box (Resend, so not
-  // submitted here) and a way in for anyone with an account. The box is the
-  // one under the headline; the same form closes the page, under its own ids.
+  // submitted here) and a way in for anyone with an account. The box closes
+  // the page (#join); the hero's button leads there.
   await page.goto(`${APP_URL}/`);
   check(
-    (await page.getByText("Launching soon").first().isVisible()) && (await page.locator("#signup #waitlist-email").count()) === 1,
+    (await page.getByText("Launching soon").first().isVisible()) && (await page.locator("#join #waitlist-email").count()) === 1,
     "the homepage is the launch page with its email box",
   );
   check((await page.locator('a[href="/login"]', { hasText: "Sign in" }).count()) === 1, "the homepage links to sign in");
@@ -1267,7 +1267,7 @@ console.log("\nWaitlist, change password and profile pictures");
     await hydrated(page, "#waitlist-email");
     await page.fill("#waitlist-email", homeEmail);
     await page.waitForTimeout(1700);
-    await page.locator("#signup").getByRole("button", { name: "Join the waitlist" }).click();
+    await page.locator("#join").getByRole("button", { name: "Join the waitlist" }).click();
     await page.getByText("Check your inbox").first().waitFor({ timeout: 10000 });
     let joined;
     for (let i = 0; i < 40 && !joined; i++) {
@@ -1306,10 +1306,10 @@ console.log("\nWaitlist, change password and profile pictures");
   // only be the decoy's) and on the application.
   await page.goto(`${APP_URL}/`);
   await hydrated(page, "#waitlist-email");
-  await page.locator('#signup input[name="website"]').evaluate((el) => (el.value = "http://spam.example"));
+  await page.locator('#join input[name="website"]').evaluate((el) => (el.value = "http://spam.example"));
   await page.fill("#waitlist-email", `e2e-bot-${Date.now()}@example.com`);
   await page.waitForTimeout(1700);
-  await page.locator("#signup").getByRole("button", { name: "Join the waitlist" }).click();
+  await page.locator("#join").getByRole("button", { name: "Join the waitlist" }).click();
   check(
     await page.getByText("Check your inbox").first().waitFor({ timeout: 10000 }).then(() => true, () => false),
     "a bot filling the homepage decoy is told it worked",

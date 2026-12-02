@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
-import { MessagesSquare, ListOrdered, Sparkles } from "lucide-react";
+import { ArrowDown, MessagesSquare, ListOrdered, Sparkles } from "lucide-react";
 import { redirect } from "next/navigation";
 import { getAuth } from "@/lib/auth";
 import { issueFormToken } from "@/lib/spam-guard";
@@ -9,7 +9,9 @@ import { JoinWaitlistForm } from "@/components/join-waitlist-form";
 import { SITE, appUrl } from "@/lib/site";
 import { shareCard } from "@/lib/metadata";
 import { getLocale, localeConfig } from "@/lib/i18n/config";
-import { SignalRing } from "@/components/launch/signal-ring";
+import { Button } from "@/components/ui/button";
+import { AppShowcase } from "@/components/launch/app-showcase";
+import { JoinLink } from "@/components/launch/join-link";
 import { HowItWorks } from "@/components/launch/how-it-works";
 import { StickyJoin } from "@/components/launch/sticky-join";
 import { StoryReveal } from "@/components/launch/story-reveal";
@@ -145,8 +147,10 @@ export default async function PrelaunchPage() {
       />
 
       {/* ---------------------------------------------------- sign up */}
-      <section id="signup" aria-labelledby="signup-heading" className="shell pb-24 pt-14 sm:pb-32 sm:pt-20 lg:pt-28">
-        <div className="grid items-center gap-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,33rem)] lg:gap-12">
+      {/* overflow-x-clip: the app window deliberately runs off the right edge,
+          and must not make the page scroll sideways. */}
+      <section id="signup" aria-labelledby="signup-heading" className="overflow-x-clip">
+        <div className="shell grid items-center gap-14 pb-24 pt-14 sm:pb-32 sm:pt-20 lg:grid-cols-[minmax(0,27rem)_minmax(0,1fr)] lg:gap-14 lg:pt-24 xl:grid-cols-[minmax(0,30rem)_minmax(0,1fr)]">
           <div>
             {/* Delays are staggered by hand rather than through the motion
                 components: this is the one page every visitor loads, and a CSS
@@ -164,7 +168,7 @@ export default async function PrelaunchPage() {
 
             <h1
               id="signup-heading"
-              className="animate-rise mt-6 text-balance text-[2.75rem] font-semibold leading-[1.02] tracking-[-0.035em] sm:text-7xl"
+              className="animate-rise mt-6 text-balance text-[2.75rem] font-semibold leading-[1.02] tracking-[-0.035em] sm:text-7xl lg:text-6xl xl:text-[4.25rem]"
               style={{ animationDelay: "60ms" }}
             >
               Every pick we make,{" "}
@@ -180,9 +184,16 @@ export default async function PrelaunchPage() {
               {INTRO}
             </p>
 
-            <div className="animate-rise max-w-xl" style={{ animationDelay: "180ms" }}>
-              <JoinWaitlistForm formToken={issueFormToken()} />
-              <p className="mt-4 text-sm text-fg-muted">
+            {/* No field up here: the button takes the visitor to the one form,
+                at the foot of the page, with the cursor already in it. */}
+            <div className="animate-rise mt-9 flex flex-col items-start gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-6" style={{ animationDelay: "180ms" }}>
+              <Button asChild size="lg" className="w-full sm:w-auto">
+                <JoinLink id="hero-cta">
+                  Join the waitlist
+                  <ArrowDown aria-hidden="true" />
+                </JoinLink>
+              </Button>
+              <p className="whitespace-nowrap text-sm text-fg-muted">
                 Already have an account?{" "}
                 <Link href="/login" className="text-brand underline-offset-4 hover:underline">
                   Sign in
@@ -191,12 +202,7 @@ export default async function PrelaunchPage() {
             </div>
           </div>
 
-          <figure className="animate-rise mx-auto w-full max-w-md lg:max-w-none" style={{ animationDelay: "240ms" }}>
-            <SignalRing />
-            <figcaption className="mt-5 text-center text-sm text-fg-muted">
-              New kinds of data in. <span className="text-fg">The most likely outcome out.</span>
-            </figcaption>
-          </figure>
+          <AppShowcase />
         </div>
       </section>
 
@@ -272,14 +278,14 @@ export default async function PrelaunchPage() {
       </section>
 
       {/* -------------------------------------------------------- close */}
-      <section aria-labelledby="close-heading" className="border-t border-border">
+      <section id="join" aria-labelledby="close-heading" className="border-t border-border">
         <div className="shell grid gap-6 py-24 sm:py-32 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:items-end lg:gap-16">
           <h2 id="close-heading" className="max-w-[17ch] text-balance text-4xl font-semibold leading-[1.05] tracking-[-0.03em] sm:text-6xl">
             Every pick, settled in public. <span className="text-brand">Be first through the door.</span>
           </h2>
-          {/* The form itself, not a link back to it: the reader who got this
-              far has decided, and shouldn't have to scroll to act on it. */}
-          <JoinWaitlistForm formToken={issueFormToken()} idPrefix="waitlist-close" />
+          {/* The page's one form: the hero's button, the Sign up tab and the
+              phone's sticky bar all lead here. */}
+          <JoinWaitlistForm formToken={issueFormToken()} />
         </div>
       </section>
 

@@ -11,16 +11,22 @@ import { cn } from "@/lib/utils";
 
 gsap.registerPlugin(useGSAP, ScrollTrigger);
 
-/** The homepage's sections, in page order. Ids are the anchors; `short` is
-    the label on a phone, where four full labels don't fit beside the logo. */
-export const LAUNCH_SECTIONS = [
-  { id: "signup", label: "Sign up", short: "Join" },
-  { id: "how", label: "How it works", short: "How it works" },
-  { id: "about", label: "About us", short: "About" },
-  { id: "services", label: "Our services", short: "Services" },
-] as const;
+type SectionId = "signup" | "how" | "about" | "services";
 
-type SectionId = (typeof LAUNCH_SECTIONS)[number]["id"];
+/**
+ * The homepage's tabs, in page order. `href` is where a tab goes; `watch` is
+ * the sections that light it as they're read; `short` is the label on a
+ * phone, where four full labels don't fit beside the logo.
+ *
+ * Sign up goes to the one form, at the foot of the page, and is lit both at
+ * the top (the hero, whose button leads there) and once the form is reached.
+ */
+export const LAUNCH_SECTIONS: { id: SectionId; label: string; short: string; href: string; watch: string[] }[] = [
+  { id: "signup", label: "Sign up", short: "Join", href: "#join", watch: ["signup", "join"] },
+  { id: "how", label: "How it works", short: "How it works", href: "#how", watch: ["how"] },
+  { id: "about", label: "About us", short: "About", href: "#about", watch: ["about"] },
+  { id: "services", label: "Our services", short: "Services", href: "#services", watch: ["services"] },
+];
 
 /**
  * The pre-launch header, sticky on every launch page. On the homepage it also
@@ -71,20 +77,22 @@ function SectionTabs() {
   // tab carries its own fill, so it never shows black text on black.
   const [ready, setReady] = React.useState(false);
 
-  // Which section owns the middle band of the screen. The last one runs to
-  // the end of the page, so the closing call to action and the footer count
-  // as Our services rather than leaving no tab lit.
+  // Which section owns the middle band of the screen. The sign-up form runs
+  // to the end of the page, so the footer counts as Sign up rather than
+  // leaving no tab lit.
   useGSAP(() => {
-    LAUNCH_SECTIONS.forEach(({ id }, i) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      ScrollTrigger.create({
-        trigger: el,
-        start: "top 45%",
-        end: i === LAUNCH_SECTIONS.length - 1 ? "max" : "bottom 45%",
-        onToggle: (self) => {
-          if (self.isActive) setActive(id);
-        },
+    LAUNCH_SECTIONS.forEach(({ id, watch }) => {
+      watch.forEach((target) => {
+        const el = document.getElementById(target);
+        if (!el) return;
+        ScrollTrigger.create({
+          trigger: el,
+          start: "top 45%",
+          end: target === "join" ? "max" : "bottom 45%",
+          onToggle: (self) => {
+            if (self.isActive) setActive(id);
+          },
+        });
       });
     });
 
@@ -118,7 +126,7 @@ function SectionTabs() {
           aria-hidden="true"
           className="absolute left-0 top-1 h-[calc(100%-0.5rem)] rounded-full bg-brand opacity-0 shadow-[0_6px_24px_-8px_var(--color-brand-glow)]"
         />
-        {LAUNCH_SECTIONS.map(({ id, label, short }) => {
+        {LAUNCH_SECTIONS.map(({ id, label, short, href }) => {
           const current = id === active;
           return (
             // Not positioned: the pill reads each tab's offsetLeft, and that is
@@ -129,7 +137,7 @@ function SectionTabs() {
                 ref={(el) => {
                   links.current[id] = el;
                 }}
-                href={`#${id}`}
+                href={href}
                 onClick={() => setActive(id)}
                 aria-current={current ? "location" : undefined}
                 className={cn(
