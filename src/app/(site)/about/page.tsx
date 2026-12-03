@@ -42,7 +42,7 @@ export default function AboutPage() {
 
       <DocSection title="How the board works">
         <p>
-          We put out up to fifteen NFL game bets and fifteen player props on every
+          We put out NFL and NBA game bets and player props on every
           game day. Each comes with its price, its stake and the reasoning behind it,
           and the ones we like most are featured at the top of the day.
         </p>

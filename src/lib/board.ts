@@ -167,22 +167,24 @@ export function tabFromParam(value: string | undefined): BoardTab {
 
 /**
  * The sports oobee covers — the pills under the board's tabs, on Community
- * and on Players. NFL only, for now: with one sport there is no "All", and
- * every board, Community and Players show just it — older picks and parlays
- * in other sports stay in the database, out of sight. Adding a sport back is
- * a line here (a league matches on league; a sport with no single league,
- * like soccer, sets league: null and matches the whole sport), plus its feed
- * league in lib/odds/markets.ts and its table in lib/players/catalog.ts.
- * `?sport=` carries the key.
+ * and on Players: NFL and NBA. With more than one there is an "All" pill, and
+ * every board and Community show everything until a pill narrows them; older
+ * picks and parlays in other sports stay in the database, out of sight.
+ * Adding a sport is a line here (a league matches on league; a sport with no
+ * single league, like soccer, sets league: null and matches the whole sport),
+ * plus its feed league in lib/odds/markets.ts. Players only shows the sports
+ * that also have a table in lib/players/catalog.ts. `?sport=` carries the key.
  */
 export const SPORT_FILTERS = [
   { key: "nfl", label: "NFL", sport: "football", league: "NFL" },
+  { key: "nba", label: "NBA", sport: "basketball", league: "NBA" },
 ] as const satisfies ReadonlyArray<{ key: string; label: string; sport: Sport; league: string | null }>;
 
 export type SportFilter = (typeof SPORT_FILTERS)[number];
 
 /** The one sport, while there's only one: every list is filtered to it. */
-export const ONLY_SPORT: SportFilter | null = SPORT_FILTERS.length === 1 ? SPORT_FILTERS[0] : null;
+export const ONLY_SPORT: SportFilter | null =
+  (SPORT_FILTERS as readonly SportFilter[]).length === 1 ? SPORT_FILTERS[0] : null;
 
 /** `?sport=` as a filter; anything unknown means All — or, with one sport, that sport. */
 export function sportFilterFromParam(value: string | undefined): SportFilter | null {

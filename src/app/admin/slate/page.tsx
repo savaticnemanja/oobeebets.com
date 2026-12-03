@@ -65,7 +65,7 @@ export default async function AdminSlatePage({
   await requireAdminPage();
   const params = await searchParams;
   // With no date asked for, open the next day that still has a game to pick
-  // from: NFL plays on a few days a week, and today is often not one of them.
+  // from: today, or the next day with a game in any league we cover.
   let date: string;
   if (params.date && isValidSlateDate(params.date)) {
     date = params.date;

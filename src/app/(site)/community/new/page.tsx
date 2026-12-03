@@ -24,7 +24,7 @@ export const dynamic = "force-dynamic";
  * The parlay builder, on its own page — reached from the + on Community — so
  * Community itself is only the tickets people shared, laid out like Oobee's.
  * It offers every game in the next week that hasn't kicked off, so a ticket
- * can span an NFL week. Your own tickets from today on sit under the
+ * can span a week of NFL and NBA games. Your own tickets from today on sit under the
  * builder, with their share and delete controls.
  */
 export default async function BuildParlayPage() {

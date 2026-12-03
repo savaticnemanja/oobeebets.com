@@ -1017,18 +1017,19 @@ console.log("\nShared parlay in the feed");
   await sql`delete from parlays where id = ${pl.id}`;
 }
 
-/* ------------------------------------- NFL only, and the parlay builder */
+/* --------------------------------- NFL and NBA, and the parlay builder */
 
-console.log("\nNFL only, and the parlay builder");
+console.log("\nNFL and NBA, and the parlay builder");
 {
-  // One sport: a single NFL pill, no "All".
+  // Two sports: All, NFL and NBA.
   const ctx = await browser.newContext();
   await ctx.addCookies([await sessionCookie(TESTER_EMAIL)]);
   const page = await ctx.newPage();
   await page.goto(`${APP_URL}/picks`);
   await loaded(page);
   const pills = page.locator('nav[aria-label="Sport"] a');
-  check((await pills.count()) === 1 && (await pills.first().innerText()).includes("NFL"), "the sport pills are just NFL");
+  const pillNames = (await pills.allInnerTexts()).map((t) => t.replace(/[^A-Za-z]/g, ""));
+  check(pillNames.join() === "All,NFL,NBA", "the sport pills are All, NFL and NBA", pillNames.join());
 
   // Three games in the next week, on two days, priced by one book.
   const at = (h) => new Date(Date.now() + h * 3600_000);
@@ -1044,6 +1045,13 @@ console.log("\nNFL only, and the parlay builder");
               (${g.id}, 'h2h', ${g.away}, 140, 'draftkings', 'DraftKings'),
               (${g.id}, 'h2h', ${g.home}, -160, 'draftkings', 'DraftKings')`;
   }
+  // And one NBA game, on the second day.
+  const nbaGame = { id: "e2e-nba-1", away: "Miami Heat", home: "Boston Celtics", start: at(27) };
+  await sql`insert into games (id, league, sport_key, home_team, away_team, commence_time)
+            values (${nbaGame.id}, 'NBA', 'basketball_nba', ${nbaGame.home}, ${nbaGame.away}, ${nbaGame.start})`;
+  await sql`insert into lines (game_id, market_key, outcome, price, book, book_title) values
+            (${nbaGame.id}, 'h2h', ${nbaGame.away}, 160, 'fanduel', 'FanDuel'),
+            (${nbaGame.id}, 'h2h', ${nbaGame.home}, -190, 'fanduel', 'FanDuel')`;
 
   await page.goto(`${APP_URL}/community/new`);
   await loaded(page);
@@ -1051,12 +1059,26 @@ console.log("\nNFL only, and the parlay builder");
   const cards = page.locator("article[aria-label$=' at Kansas City Chiefs'], article[aria-label$=' at Philadelphia Eagles'], article[aria-label$=' at San Francisco 49ers']");
   check((await cards.count()) === 3, "the builder offers games beyond today", `games=${await cards.count()}`);
   check((await page.locator('section[aria-label] > h3').count()) >= 2, "games are grouped by day");
+  const nbaCards = page.locator("article[aria-label='Miami Heat at Boston Celtics']");
+  check((await nbaCards.count()) === 1, "an NBA game is offered beside the NFL's", `games=${await nbaCards.count()}`);
+
+  // League chips narrow the list to one league, and All brings it back.
+  const chips = page.locator('[role="group"][aria-label="League"] button');
+  check((await chips.allInnerTexts()).map((t) => t.replace(/[^A-Za-z]/g, "")).join() === "All,NFL,NBA", "the builder has an All, NFL and NBA chip");
+  await page.locator('[role="group"][aria-label="League"] button', { hasText: "NBA" }).click();
+  check((await nbaCards.count()) === 1 && (await cards.count()) === 0, "the NBA chip leaves only NBA games", `nba=${await nbaCards.count()} nfl=${await cards.count()}`);
+  await page.locator('[role="group"][aria-label="League"] button', { hasText: "NFL" }).click();
+  check((await nbaCards.count()) === 0 && (await cards.count()) === 3, "the NFL chip leaves only NFL games");
+  await page.locator('[role="group"][aria-label="League"] button', { hasText: "All" }).click();
+  check((await nbaCards.count()) === 1 && (await cards.count()) === 3, "All brings both leagues back");
 
   const search = page.locator('input[type="search"]');
   await search.fill("chiefs");
   check((await cards.count()) === 1, "search narrows to the team typed", `games=${await cards.count()}`);
   await search.fill("seattle 49ers");
   check((await cards.count()) === 1, "every word has to match", `games=${await cards.count()}`);
+  await search.fill("nba");
+  check((await nbaCards.count()) === 1 && (await cards.count()) === 0, "the league name is searchable", `nba=${await nbaCards.count()} nfl=${await cards.count()}`);
   await search.fill("zzz");
   check(await page.getByText("No games match").isVisible(), "no match says so");
   await page.getByRole("button", { name: "Clear search" }).click();
@@ -1095,17 +1117,75 @@ console.log("\nNFL only, and the parlay builder");
   await phone.close();
 
   if (saved) await sql`delete from parlays where id = ${saved.id}`;
-  await sql`delete from selections where game_id like 'e2e-nfl-%'`;
-  await sql`delete from games where id like 'e2e-nfl-%'`;
+  await sql`delete from selections where game_id like 'e2e-nfl-%' or game_id like 'e2e-nba-%'`;
+  await sql`delete from games where id like 'e2e-nfl-%' or id like 'e2e-nba-%'`;
+}
+
+/* --------------------------------------------- NBA picks beside NFL's */
+
+console.log("\nNBA picks beside the NFL's");
+{
+  // A published day two days back, with an NBA game bet and prop and an NFL
+  // game bet — all settled, so a free tester sees them whatever the plan.
+  const day = addDays(latestSlate, -2);
+  await dropSlate(sql, day);
+  await sql`insert into slates (date, published_at, published_by) values (${day}, now(), ${seedAdmin.id})`;
+  const started = new Date(Date.now() - 50 * 3600_000);
+  const row = (category, rank, sport, league, event, market, selection, status) => sql`
+    insert into picks (slate_date, category, rank, sport, league, event, starts_at, market, selection, price, units,
+                       status, final_score, settled_at, settled_by)
+    values (${day}, ${category}::pick_category, ${rank}, ${sport}::sport, ${league}, ${event}, ${started}, ${market}::market,
+            ${selection}, ${-110}, ${"1.00"}, ${status}::pick_status, ${"final"}, now(), ${seedAdmin.id})`;
+  await row("game", 1, "basketball", "NBA", "Miami Heat vs Boston Celtics", "spread", "Boston Celtics -4.5 NBAFIX", "won");
+  await row("game", 2, "football", "NFL", "Buffalo Bills vs Kansas City Chiefs", "total", "Over 47.5 NFLFIX", "lost");
+  await row("prop", 1, "basketball", "NBA", "Miami Heat vs Boston Celtics", "prop", "Nikola Jokic Over 27.5 Points NBAPROPFIX", "won");
+
+  const ctx = await browser.newContext();
+  await ctx.addCookies([await sessionCookie(TESTER_EMAIL)]);
+  const page = await ctx.newPage();
+  const seen = async (url) => {
+    await page.goto(`${APP_URL}${url}`);
+    await loaded(page);
+    const body = await page.locator("main").innerText();
+    return { nba: body.includes("NBAFIX"), nfl: body.includes("NFLFIX"), prop: body.includes("NBAPROPFIX") };
+  };
+
+  let r = await seen("/picks");
+  check(r.nba && r.nfl, "All shows the NBA and the NFL game bets together");
+  r = await seen("/picks?sport=nba");
+  check(r.nba && !r.nfl, "the NBA pill shows only NBA game bets", JSON.stringify(r));
+  check((await page.locator('nav[aria-label="Sport"] a[aria-current="page"]').innerText()).includes("NBA"), "and marks itself as the one picked");
+  r = await seen("/picks?sport=nfl");
+  check(r.nfl && !r.nba, "the NFL pill shows only NFL game bets", JSON.stringify(r));
+  r = await seen("/picks?category=prop&sport=nba");
+  check(r.prop, "the NBA pill finds the NBA player prop on the props tab");
+  r = await seen("/picks?category=prop&sport=nfl");
+  check(!r.prop, "and the NFL pill doesn't");
+  // The tab keeps the pill, and the pill keeps the tab.
+  check((await page.locator('a[href*="category=game"][href*="sport=nfl"]').count()) >= 1, "the tabs carry the pill");
+
+  // Community has the same pills.
+  await page.goto(`${APP_URL}/community`);
+  await loaded(page);
+  const names = (await page.locator('nav[aria-label="Sport"] a').allInnerTexts()).map((t) => t.replace(/[^A-Za-z]/g, ""));
+  check(names.join() === "All,NFL,NBA", "Community has All, NFL and NBA pills", names.join());
+
+  // Players has tables for the NFL only, and no pill row for one sport.
+  await page.goto(`${APP_URL}/players`);
+  await loaded(page);
+  check((await page.locator('nav[aria-label="Sport"] a').count()) === 0, "Players still has NFL tables only");
+  await ctx.close();
+
+  await dropSlate(sql, day);
 }
 
 /* ------------------------------------------------------- game-day board */
 
 console.log("\nGame-day board");
 {
-  // NFL plays on a few days a week. With no board out today and no game on
-  // today's slate, Picks leads with the next game day and the admin builder
-  // opens on it. Today's fixture slate goes back to a draft for this.
+  // With no board out today and no game on today's slate (in any league),
+  // Picks leads with the next game day and the admin builder opens on it.
+  // Today's fixture slate goes back to a draft for this.
   const gameAt = new Date(Date.now() + 50 * 3600_000);
   const gameDay = slateDateString(gameAt);
   await sql`insert into games (id, league, sport_key, home_team, away_team, commence_time)
@@ -1120,7 +1200,7 @@ console.log("\nGame-day board");
   await loaded(page);
   const lead = page.locator(`#day-${gameDay}`);
   check((await lead.count()) === 1, "with no games today, the board leads with the next game day", gameDay);
-  check((await lead.innerText()).includes("No NFL games today"), "and says there are no games today");
+  check((await lead.innerText()).includes("No games today"), "and says there are no games today");
   check((await page.locator(`#day-${latestSlate}`).count()) === 0, "today isn't listed as if picks were coming");
 
   // A game on today's slate makes today the lead again, with "nothing yet".

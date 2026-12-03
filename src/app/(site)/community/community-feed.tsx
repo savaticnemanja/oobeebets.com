@@ -4,6 +4,7 @@ import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { parlays } from "@/db/schema";
+import type { Sport } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth";
 import { ONLY_SPORT, type SportFilter } from "@/lib/board";
 import { LEAGUE_CONFIG } from "@/lib/odds/markets";
@@ -41,11 +42,14 @@ export async function loadCommunityChunk({
   before: string | null;
 }): Promise<{ node: React.ReactNode; next: string | null }> {
   const today = slateDateString();
-  const leagues = sportFilter
-    ? sportFilter.league
-      ? [sportFilter.league]
+  // Widened: today's filters all name a league, but a sport without one
+  // (soccer) matches every feed league in that sport.
+  const pill: { sport: Sport; league: string | null } | null = sportFilter;
+  const leagues = pill
+    ? pill.league
+      ? [pill.league]
       : Object.entries(LEAGUE_CONFIG)
-          .filter(([, c]) => c.sport === sportFilter.sport)
+          .filter(([, c]) => c.sport === pill.sport)
           .map(([league]) => league)
     : [];
 

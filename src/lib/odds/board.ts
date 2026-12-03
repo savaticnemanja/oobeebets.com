@@ -113,8 +113,9 @@ export async function getSlateGames(date: string): Promise<GameOption[]> {
 
 /**
  * The slate day of the first game on file kicking off at or after `from`, in
- * the leagues the site covers, or null when none is. NFL plays on a few days a
- * week, so this is how a page says "no games today, next up Sunday".
+ * the leagues the site covers, or null when none is. The NBA plays most
+ * nights but the NFL only a few a week, and a quiet stretch (the offseason)
+ * can leave a gap, so this is how a page says "no games today, next up Sunday".
  *
  * Reads what's on file and never calls the feed: callers that need the week
  * filled in run ensureUpcomingOdds first.
@@ -138,7 +139,7 @@ export async function leadGameDay(today: string): Promise<string> {
   return (await nextGameDay(slateBounds(today).from)) ?? today;
 }
 
-/** How far ahead the parlay builder looks: a full NFL week, Thursday to Monday. */
+/** How far ahead the parlay builder looks: a full NFL week, Thursday to Monday, and a week of NBA nights. */
 export const UPCOMING_DAYS = 7;
 
 /** Every game in the next week that has not started — the parlay builder's list. */

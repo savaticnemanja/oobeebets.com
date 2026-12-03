@@ -92,7 +92,7 @@ export function CommunityParlayBuilder({ games }: { games: GameOption[] }) {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <div>
         <p className="mb-1 text-xs text-fg-subtle">
-          Every NFL game in the next week that hasn&apos;t kicked off. Tap a price to add
+          Every NFL and NBA game in the next week that hasn&apos;t kicked off. Tap a price to add
           it; tap another line on the same game to swap. Legs can be on different days —
           the parlay locks when its first game starts. Best price across DraftKings,
           FanDuel, BetMGM and Caesars, on the line most books are hanging.

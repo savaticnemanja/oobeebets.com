@@ -31,9 +31,13 @@ import postgres from "postgres";
 // tsx — see package.json.
 import {
   CATEGORY_LABELS,
+  ONLY_SPORT,
   PICKS_PER_SLATE,
+  SPORT_FILTERS,
   VISIBLE_PICKS,
+  matchesSportFilter,
   pickCategories,
+  sportFilterFromParam,
   visiblePicks,
 } from "../src/lib/board.ts";
 import { FOLLOW_STAKE_UNITS, followWindowOpen } from "../src/lib/follows.ts";
@@ -47,7 +51,15 @@ import { unitsSchema } from "../src/lib/validation.ts";
 import { checkFormToken, signFormToken } from "../src/lib/form-token.ts";
 import { planNewsletterSync } from "../src/lib/newsletter-plan.ts";
 import { NFL_TEAM_ABBR, gradeProp, playerKey } from "../src/lib/odds/props.ts";
-import { FEED_LEAGUES, SCORES_SPORT_KEYS } from "../src/lib/odds/markets.ts";
+import {
+  FEED_LEAGUES,
+  LEAGUE_CONFIG,
+  PROP_LABELS,
+  SCORES_SPORT_KEYS,
+  baseMarket,
+  gradeLine,
+  lineLabel,
+} from "../src/lib/odds/markets.ts";
 import { LEAGUE_BY_NAME } from "../src/lib/players/catalog.ts";
 import {
   NHL_STAT_NAMES,
@@ -591,6 +603,65 @@ console.log("\nPlayer props graded from box scores");
   check(playerKey("Amon-Ra St. Brown") === playerKey("Amon-Ra St Brown"), "hyphens and abbreviations match");
   check(playerKey("Josh Allen") === playerKey("Josh Allen"), "the same name is the same key (team decides the rest)");
   check(Object.keys(NFL_TEAM_ABBR).length === 32 && new Set(Object.values(NFL_TEAM_ABBR)).size === 32, "all 32 NFL teams map to a distinct abbreviation");
+}
+
+/* ------------------------------------------------ 3a. NFL and NBA together */
+
+console.log("\nNFL and NBA together");
+
+{
+  // The menu: every feed league has its pill, its feed config and a scores key.
+  check(SPORT_FILTERS.map((f) => f.key).join() === "nfl,nba", "the sport pills are NFL then NBA");
+  check(ONLY_SPORT === null, "with two sports there is an All view, not a default sport");
+  check(sportFilterFromParam(undefined) === null && sportFilterFromParam("zzz") === null, "no or unknown ?sport= means All");
+  check(sportFilterFromParam("nba")?.league === "NBA", "?sport=nba is the NBA filter");
+  for (const league of FEED_LEAGUES) {
+    const filter = SPORT_FILTERS.find((f) => f.league === league);
+    check(filter && filter.sport === LEAGUE_CONFIG[league].sport, `${league}: its pill and its feed config agree on the sport`);
+    check(Boolean(SCORES_SPORT_KEYS[league]) && SCORES_SPORT_KEYS[league] === LEAGUE_CONFIG[league].sportKey, `${league}: scores come from the same provider sport as its odds`);
+  }
+
+  // Every prop market a league asks the provider for has a name on a card, and
+  // each alternate is a ladder for a market the league really offers.
+  for (const league of FEED_LEAGUES) {
+    const { propMarkets, altPropMarkets } = LEAGUE_CONFIG[league];
+    const unnamed = propMarkets.filter((m) => !PROP_LABELS[m]);
+    check(unnamed.length === 0, `${league}: every prop market has a label`, unnamed.join());
+    const orphan = altPropMarkets.filter((m) => !propMarkets.includes(baseMarket(m)));
+    check(orphan.length === 0, `${league}: every alternate belongs to a main market`, orphan.join());
+  }
+  // No market key is two leagues' at once: grading and props loading read the
+  // key alone, so a shared one would be graded as the wrong sport.
+  const keys = FEED_LEAGUES.flatMap((l) => LEAGUE_CONFIG[l].propMarkets);
+  check(new Set(keys).size === keys.length, "no prop market is shared between leagues");
+
+  // The card reads like the NFL's: player, side, number, stat.
+  check(lineLabel({ marketKey: "player_points", outcome: "Over", player: "Nikola Jokic", point: 27.5 }) === "Nikola Jokic Over 27.5 Points", "an NBA points prop reads as a sentence");
+  check(
+    lineLabel({ marketKey: "player_points_rebounds_assists_alternate", outcome: "Under", player: "Luka Doncic", point: 50.5 }) === "Luka Doncic Under 50.5 Pts + Reb + Ast",
+    "an NBA alternate line reads as its base market",
+  );
+
+  // Game bets grade from the final score like any league's; overtime is part
+  // of the score, and a basketball game cannot tie.
+  const game = { homeTeam: "Boston Celtics", awayTeam: "Miami Heat", homeScore: 118, awayScore: 112 };
+  const grade = (marketKey, outcome, point) => gradeLine({ marketKey, outcome, player: null, point }, game);
+  check(grade("h2h", "Boston Celtics", null) === "won" && grade("h2h", "Miami Heat", null) === "lost", "NBA moneyline");
+  check(grade("spreads", "Miami Heat", 6.5) === "won" && grade("spreads", "Boston Celtics", -6.5) === "lost", "NBA spread, graded on the margin");
+  check(grade("spreads", "Boston Celtics", -6) === "push", "an NBA spread landing on the number pushes");
+  check(grade("totals", "Over", 229.5) === "won" && grade("totals", "Under", 229.5) === "lost", "NBA total over/under");
+  check(grade("totals", "Over", 230) === "push", "an NBA total landing on the number pushes");
+  check(
+    gradeProp({ marketKey: "player_points", outcome: "Over", point: 24.5 }, { pts: 31 }) === null,
+    "NBA player props are left for an admin until box-score grading exists",
+  );
+
+  // A pill matches on league: an NBA pick is not under NFL, and the reverse.
+  const nbaPick = { sport: "basketball", league: "NBA" };
+  const nflPick = { sport: "football", league: "NFL" };
+  check(matchesSportFilter(sportFilterFromParam("nba"), nbaPick) && !matchesSportFilter(sportFilterFromParam("nba"), nflPick), "the NBA pill holds NBA picks only");
+  check(matchesSportFilter(sportFilterFromParam("nfl"), nflPick) && !matchesSportFilter(sportFilterFromParam("nfl"), nbaPick), "the NFL pill holds NFL picks only");
+  check(matchesSportFilter(null, nbaPick) && matchesSportFilter(null, nflPick), "All holds both");
 }
 
 /* ------------------------------------------------------ 3b. the role model */

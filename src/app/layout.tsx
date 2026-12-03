@@ -24,6 +24,7 @@ export const metadata: Metadata = {
     "betting tips",
     "verified track record",
     "NFL picks",
+    "NBA picks",
     "sports handicapping",
   ],
   authors: [{ name: SITE.name, url: SITE.url }],

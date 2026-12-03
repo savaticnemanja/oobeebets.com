@@ -138,7 +138,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Which sports do you cover?",
-    a: "The NFL first: game bets (spreads, totals and moneylines) and player props.",
+    a: "The NFL and the NBA: game bets (spreads, totals and moneylines) and player props.",
   },
   {
     q: "How are picks graded?",

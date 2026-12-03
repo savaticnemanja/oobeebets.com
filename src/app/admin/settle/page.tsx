@@ -120,8 +120,9 @@ export default async function AdminSettlePage({ searchParams }: { searchParams: 
         info={
           <>
             Game bets settle themselves from the final score, and NFL player props from the box score a few hours after
-            the game. What&apos;s left here is a prop the stats feed couldn&apos;t match to one player, a player who
-            didn&apos;t play, hand-entered picks from before the feed, and corrections. Settling a leg grades every
+            the game. What&apos;s left here is every NBA player prop (there is no NBA box-score grading yet), an NFL prop
+            the stats feed couldn&apos;t match to one player, a player who didn&apos;t play, hand-entered picks from
+            before the feed, and corrections. Settling a leg grades every
             parlay it&apos;s in. Every result is written to the activity log.
           </>
         }

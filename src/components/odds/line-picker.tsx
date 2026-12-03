@@ -22,7 +22,8 @@ import { cn } from "@/lib/utils";
  *   ▸ Player props
  *
  * Games are grouped by day and filtered as you type — every word has to match
- * a team (or the league), so "chiefs" and "kansas bills" both work. Every
+ * a team (or the league), so "chiefs" and "kansas bills" both work. With more
+ * than one league on offer, chips above the days narrow it to one. Every
  * price is a button; nothing here can be typed. Each one is the best price on
  * the consensus line (see lib/odds/board.ts), and its book is in the button's
  * label. Used by the admin pick composer and by the community parlay builder,
@@ -59,6 +60,7 @@ function dayLabel(date: string, today: string): string {
 
 export function LinePicker({ games, show, onPick, isSelected, isGameBlocked, stick = "box" }: PickerProps) {
   const [query, setQuery] = React.useState("");
+  const [league, setLeague] = React.useState<string | null>(null);
 
   if (games.length === 0) {
     return (
@@ -70,7 +72,12 @@ export function LinePicker({ games, show, onPick, isSelected, isGameBlocked, sti
   }
 
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = terms.length ? games.filter((g) => matches(g, terms)) : games;
+  // The chips: one per league that has games, in the order the games come.
+  const leagues = [...new Set(games.map((g) => g.league))];
+  // A chip whose games have all started drops out of the list; fall back to All.
+  const only = league && leagues.includes(league) ? league : null;
+  const inLeague = only ? games.filter((g) => g.league === only) : games;
+  const shown = terms.length ? inLeague.filter((g) => matches(g, terms)) : inLeague;
   // Grouped by betting day (04:00 ET to 04:00 ET), in kick-off order.
   const days = new Map<string, GameOption[]>();
   for (const g of shown) {
@@ -113,11 +120,35 @@ export function LinePicker({ games, show, onPick, isSelected, isGameBlocked, sti
             </button>
           )}
         </label>
+        {leagues.length > 1 && (
+          <div role="group" aria-label="League" className="flex gap-2 pt-2">
+            {[null, ...leagues].map((l) => {
+              const on = l === only;
+              return (
+                <button
+                  key={l ?? "all"}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setLeague(l)}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[0.8125rem] font-medium transition-colors",
+                    on ? "border-fg bg-fg text-black" : "border-border text-fg-muted hover:border-border-strong hover:text-fg",
+                  )}
+                >
+                  {l && (
+                    <span aria-hidden="true">{SPORT_EMOJI[LEAGUE_CONFIG[l as FeedLeague]?.sport ?? "football"]}</span>
+                  )}
+                  {l ?? "All"}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {shown.length === 0 ? (
         <p className="py-8 text-center text-sm text-fg-muted" role="status">
-          No games match &ldquo;{query.trim()}&rdquo;.
+          {terms.length ? <>No games match &ldquo;{query.trim()}&rdquo;.</> : <>No {only} games to bet on right now.</>}
         </p>
       ) : (
         [...days].map(([date, list]) => (

@@ -6,8 +6,8 @@
  */
 import type { Market, PickCategory, PickStatus, Sport } from "@/db/schema";
 
-/** NFL only, like the rest of the site (SPORT_FILTERS in lib/board.ts). */
-export const FEED_LEAGUES = ["NFL"] as const;
+/** The leagues the site covers, like SPORT_FILTERS in lib/board.ts. */
+export const FEED_LEAGUES = ["NFL", "NBA"] as const;
 export type FeedLeague = (typeof FEED_LEAGUES)[number];
 
 export const LEAGUE_CONFIG: Record<
@@ -45,6 +45,33 @@ export const LEAGUE_CONFIG: Record<
       "player_kicking_points_alternate",
     ],
   },
+  NBA: {
+    sportKey: "basketball_nba",
+    sport: "basketball",
+    // Over/under props only: the yes/no ones (double-double, first basket)
+    // would need a card of their own, like Anytime TD has.
+    propMarkets: [
+      "player_points",
+      "player_rebounds",
+      "player_assists",
+      "player_threes",
+      "player_points_rebounds_assists",
+      "player_points_rebounds",
+      "player_points_assists",
+      "player_rebounds_assists",
+      "player_blocks",
+      "player_steals",
+    ],
+    // The ladders worth the credits: each is one more provider market per
+    // game, and the five below are what NBA bettors shop numbers on.
+    altPropMarkets: [
+      "player_points_alternate",
+      "player_rebounds_alternate",
+      "player_assists_alternate",
+      "player_threes_alternate",
+      "player_points_rebounds_assists_alternate",
+    ],
+  },
 };
 
 const ALT_SUFFIX = "_alternate";
@@ -67,6 +94,7 @@ export function baseMarket(key: string): string {
  */
 export const SCORES_SPORT_KEYS: Record<string, string> = {
   NFL: "americanfootball_nfl",
+  NBA: "basketball_nba",
   MLB: "baseball_mlb",
 };
 
@@ -91,6 +119,16 @@ export const PROP_LABELS: Record<string, string> = {
   player_pass_completions: "Completions",
   player_kicking_points: "Kicking Points",
   player_anytime_td: "Anytime TD",
+  player_points: "Points",
+  player_rebounds: "Rebounds",
+  player_assists: "Assists",
+  player_threes: "3-Pointers",
+  player_points_rebounds_assists: "Pts + Reb + Ast",
+  player_points_rebounds: "Pts + Reb",
+  player_points_assists: "Pts + Ast",
+  player_rebounds_assists: "Reb + Ast",
+  player_blocks: "Blocks",
+  player_steals: "Steals",
   pitcher_strikeouts: "Strikeouts",
   pitcher_hits_allowed: "Hits Allowed",
   batter_hits: "Hits",
@@ -176,7 +214,7 @@ export interface GameResult {
  * stats feed's box scores, and an admin settles what it can't on /admin/settle.
  *
  * A tied moneyline is a push: that is how US books grade a two-way moneyline
- * when the game ends level (an NFL tie), and MLB games cannot tie.
+ * when the game ends level (an NFL tie); NBA and MLB games cannot tie.
  */
 export function gradeLine(l: LineFacts, g: GameResult): PickStatus | null {
   const point = l.point === null ? null : Number(l.point);
