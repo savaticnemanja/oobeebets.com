@@ -13,6 +13,7 @@ import { emailSchema, fieldErrorsFrom, passwordSchema, type ActionState } from "
 import { idempotencyKey, sendEmail } from "@/lib/email/resend-client";
 import { passwordChangedEmail, passwordResetEmail } from "@/lib/email/templates";
 import { appUrl } from "@/lib/site";
+import { isTwoFactorOn, startLoginChallenge } from "@/lib/two-factor";
 
 /**
  * "Forgot password": an emailed link that lets you choose a new one. The site
@@ -148,6 +149,12 @@ export async function resetPasswordAction(_prev: ActionState, formData: FormData
   if (!done) return { ok: false, error: "This reset link isn't valid anymore. Ask for a new one." };
 
   notifyPasswordChanged(done.email);
+  // The emailed link proves the inbox, not the second factor: with
+  // two-factor on, the code is still asked for before they're in.
+  if (await isTwoFactorOn(done.id)) {
+    await startLoginChallenge(done.id, "/home");
+    redirect("/login/two-factor");
+  }
   await createSession(done.id);
   redirect("/home");
 }

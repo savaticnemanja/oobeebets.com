@@ -25,6 +25,7 @@ import { chromium } from "playwright";
 import { VISIBLE_PICKS } from "../src/lib/board.ts";
 import { combineOdds } from "../src/lib/settlement.ts";
 import { addDays } from "../src/lib/slate-date.ts";
+import { codeAt, stepAt } from "../src/lib/totp.ts";
 import bcrypt from "bcryptjs";
 import sharp from "sharp";
 import {
@@ -34,6 +35,7 @@ import {
   dropSlate,
   dropStatsFixture,
   ensureTester,
+  ensureTwoFactor,
   dropTester,
   seedStatsFixture,
   slateDateString,
@@ -56,6 +58,9 @@ if (!seedAdmin) {
   await sql.end();
   process.exit(1);
 }
+
+// Admin powers need two-factor on (getAuth); undone at teardown if added here.
+const undoAdminTwoFactor = await ensureTwoFactor(sql, seedAdmin.id);
 
 const latestSlate = slateDateString();
 await dropSlate(sql, latestSlate);
@@ -84,8 +89,9 @@ async function sessionCookie(email) {
   const [u] = await sql`select id from users where email = ${email}`;
   const token = randomBytes(32).toString("base64url");
   const hash = createHash("sha256").update(token).digest("hex");
-  await sql`insert into sessions (user_id, token_hash, expires_at)
-            values (${u.id}, ${hash}, ${new Date(Date.now() + 3600_000)})`;
+  // As a sign-in that passed two-factor (see verify.mjs's sessionFor).
+  await sql`insert into sessions (user_id, token_hash, expires_at, mfa_verified_at)
+            values (${u.id}, ${hash}, ${new Date(Date.now() + 3600_000)}, now())`;
   mintedSessions.push(hash);
   return { name: "oobee_session", value: token, url: APP_URL, httpOnly: true, sameSite: "Lax" };
 }
@@ -728,8 +734,10 @@ const secondAdmin = `e2e-admin-${Date.now()}@example.com`;
 {
   // Promoting a second account has to grant the whole panel, not a subset —
   // there is no tier above admin to withhold anything any more.
-  await sql`insert into users (email, password_hash, role, username)
-            values (${secondAdmin}, ${"x"}, 'admin', 't_' || substr(md5(random()::text), 1, 12))`;
+  const [second] = await sql`insert into users (email, password_hash, role, username)
+            values (${secondAdmin}, ${"x"}, 'admin', 't_' || substr(md5(random()::text), 1, 12)) returning id`;
+  // An admin is an admin with two-factor on; without it, see "Two-factor".
+  await ensureTwoFactor(sql, second.id);
 
   const ctx = await browser.newContext();
   await ctx.addCookies([await sessionCookie(secondAdmin)]);
@@ -2119,16 +2127,151 @@ const goneEmail = `e2e-suspend-${Date.now()}@example.com`;
   await theirs.close();
 }
 
+/* ------------------------------------------------------------- two-factor */
+
+console.log("\nTwo-factor");
+
+// An admin's whole path through it, in the browser: sent to set it up, the
+// scan and the first code, recovery codes, then signing in with a code — an
+// app code and a recovery code each once, a replay refused — and another
+// admin resetting it.
+const twoFactorEmail = `e2e-2fa-${Date.now()}@example.com`;
+{
+  const password = "a-two-factor-test-password";
+  const [acct] = await sql`
+    insert into users (email, password_hash, role, username, email_verified_at)
+    values (${twoFactorEmail}, ${await bcrypt.hash(password, 10)}, 'admin', 't_' || substr(md5(random()::text), 1, 12), now())
+    returning id, username`;
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  const signIn = async () => {
+    await page.goto(`${APP_URL}/login`);
+    await hydrated(page);
+    await page.fill("#email", twoFactorEmail);
+    await page.fill("#password", password);
+    await page.getByRole("button", { name: /^Sign in/ }).click();
+  };
+  const enterCode = async (code) => {
+    await hydrated(page);
+    await page.fill("#code", code);
+    await page.getByRole("button", { name: "Verify" }).click();
+  };
+
+  await signIn();
+  await page.waitForURL("**/home**", { timeout: 15000 });
+  await page.goto(`${APP_URL}/admin`);
+  await page.waitForURL("**/settings/two-factor**", { timeout: 15000 });
+  check(decodeURIComponent(page.url()).includes("next=/admin"), "an admin without two-factor is sent from /admin to set it up", page.url());
+
+  await hydrated(page, "main");
+  await page.getByRole("button", { name: "Set up two-factor" }).click();
+  await page.getByRole("img", { name: /QR code/ }).waitFor({ timeout: 10000 });
+  const secret = ((await page.locator("code.select-all").first().textContent()) ?? "").replace(/\s/g, "");
+  check(/^[A-Z2-7]{32}$/.test(secret), "setting up shows a QR code and the key to type instead");
+
+  await hydrated(page);
+  await page.fill("#setup-code", "000000");
+  await page.fill("#setup-password", password);
+  await page.getByRole("button", { name: "Turn on two-factor" }).click();
+  check(
+    await page.getByText("That code doesn't match").first().waitFor({ timeout: 10000 }).then(() => true, () => false),
+    "a wrong first code doesn't turn it on",
+  );
+  await page.fill("#setup-code", codeAt(secret, stepAt()));
+  await page.fill("#setup-password", password);
+  await page.getByRole("button", { name: "Turn on two-factor" }).click();
+  await page.getByText("Save these recovery codes now").waitFor({ timeout: 10000 });
+  const recovery = (await page.locator("li.select-all").allTextContents()).map((c) => c.trim());
+  check(recovery.length === 10 && recovery.every((c) => /^[a-z2-9]{5}-[a-z2-9]{5}$/.test(c)), "the right code turns it on and shows ten recovery codes");
+  const [row] = await sql`select enabled_at from user_two_factor where user_id = ${acct.id}`;
+  check(Boolean(row?.enabled_at), "and it's on");
+
+  await page.getByRole("link", { name: /open the admin panel/ }).click();
+  await page.waitForURL(`${APP_URL}/admin`, { timeout: 15000 });
+  await loaded(page);
+  check((await page.getByRole("heading", { name: "Overview" }).count()) === 1, "then the console opens");
+
+  // Signing in now takes the password, then a code. (Clearing cookies leaves
+  // the earlier session's row, so what counts is that none is added.)
+  await ctx.clearCookies();
+  const sessionCount = async () => (await sql`select count(*)::int as n from sessions where user_id = ${acct.id}`)[0].n;
+  const before = await sessionCount();
+  await signIn();
+  await page.waitForURL("**/login/two-factor", { timeout: 15000 });
+  const after = await sessionCount();
+  check(after === before, "the password alone makes no session, only the step asking for the code", `${before} -> ${after}`);
+
+  await enterCode("000000");
+  check(
+    await page.getByText(/tries left/).first().waitFor({ timeout: 10000 }).then(() => true, () => false),
+    "a wrong code is refused, saying how many tries are left",
+  );
+  await page.getByRole("button", { name: /Use a recovery code/ }).click();
+  await enterCode(recovery[0].toUpperCase());
+  await page.waitForURL("**/home**", { timeout: 15000 });
+  check(page.url().includes("/home"), "a recovery code signs in");
+
+  await ctx.clearCookies();
+  await signIn();
+  await page.waitForURL("**/login/two-factor", { timeout: 15000 });
+  await page.getByRole("button", { name: /Use a recovery code/ }).click();
+  await enterCode(recovery[0]);
+  check(
+    await page.getByText("That code isn't right").first().waitFor({ timeout: 10000 }).then(() => true, () => false),
+    "but only once",
+  );
+  await page.getByRole("button", { name: /code from your app/ }).click();
+  // The step after the one that turned it on, so it isn't a replay of that code.
+  const appCode = codeAt(secret, stepAt() + 1);
+  await enterCode(appCode);
+  await page.waitForURL("**/home**", { timeout: 15000 });
+  check(page.url().includes("/home"), "a code from the app signs in");
+
+  await ctx.clearCookies();
+  await signIn();
+  await page.waitForURL("**/login/two-factor", { timeout: 15000 });
+  await enterCode(appCode);
+  check(
+    await page.getByText("That code was just used").first().waitFor({ timeout: 10000 }).then(() => true, () => false),
+    "and the same code can't be used twice",
+  );
+  await ctx.close();
+
+  // Lost phone, no codes: another admin resets it, and they're signed out everywhere.
+  const adminCtx = await browser.newContext();
+  await adminCtx.addCookies([await sessionCookie(ADMIN_EMAIL)]);
+  const admin = await adminCtx.newPage();
+  await admin.goto(`${APP_URL}/admin/users/${acct.id}`);
+  await loaded(admin);
+  check((await admin.getByText("2FA on").count()) === 1, "an admin sees who has it on");
+  await hydrated(admin, "main");
+  await admin.getByRole("button", { name: "Reset two-factor" }).click();
+  await admin.getByRole("alertdialog").getByRole("button", { name: "Reset two-factor" }).click();
+  check(
+    await admin.getByText(/Two-factor is off for/).first().waitFor({ timeout: 10000 }).then(() => true, () => false),
+    "and can reset it for someone who lost their phone",
+  );
+  const [[left], [{ n: sess }]] = await Promise.all([
+    sql`select 1 from user_two_factor where user_id = ${acct.id}`,
+    sql`select count(*)::int as n from sessions where user_id = ${acct.id}`,
+  ]);
+  check(!left && sess === 0, "which turns it off and signs them out everywhere", `sessions=${sess}`);
+  const [logged] = await sql`select 1 from audit_log where action = 'user.two_factor_reset' and entity_id = ${acct.id}`;
+  check(Boolean(logged), "on the audit log");
+  await adminCtx.close();
+}
+
 /* ------------------------------------------------------------- teardown */
 
 // The test users' own sessions cascade with their rows; only the ones minted
 // above need clearing. A blanket delete here would sign out real sessions.
-await sql`delete from users where email in (${testEmail}, ${quietEmail}, ${secondAdmin}, ${goneEmail})`;
+await sql`delete from users where email in (${testEmail}, ${quietEmail}, ${secondAdmin}, ${goneEmail}, ${twoFactorEmail})`;
 await sql`delete from signup_surveys where email in (${testEmail}, ${quietEmail})`;
 await dropTester(sql, TESTER_EMAIL);
 await sql`delete from invitations where email in (${testEmail}, ${quietEmail})`;
 await sql`delete from sessions where token_hash = any(${mintedSessions})`;
 await dropSlate(sql, latestSlate);
+await undoAdminTwoFactor();
 await browser.close();
 
 console.log(failures === 0 ? "\n✓ All flow tests passed.\n" : `\n✗ ${failures} failed.\n`);

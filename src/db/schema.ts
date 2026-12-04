@@ -18,6 +18,7 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
+import { currentApiKeyId } from "./actor-scope";
 
 /* ------------------------------------------------------------------ enums */
 
@@ -217,6 +218,13 @@ export const sessions = pgTable(
     ip: text("ip"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * When this session passed the second factor: at sign-in (the code after
+     * the password), or by turning two-factor on from it. An account with
+     * two-factor on is signed out on any session without it (getAuth), so a
+     * path that makes a session from a password alone can't get in.
+     */
+    mfaVerifiedAt: timestamp("mfa_verified_at", { withTimezone: true }),
   },
   (t) => [
     uniqueIndex("sessions_token_hash_unique").on(t.tokenHash),
@@ -1305,6 +1313,114 @@ export const feedback = pgTable(
   (t) => [index("feedback_created_idx").on(t.createdAt)],
 );
 
+/* --------------------------------------------------------- two-factor */
+
+/**
+ * An account's authenticator (TOTP, RFC 6238): required of every admin — an
+ * admin without it has no admin powers (getAuth) — and open to anyone at
+ * /settings/two-factor.
+ *
+ * One row per account. `enabledAt` null is a setup begun and not yet
+ * confirmed with a code; starting over replaces the secret. `lastStep` is the
+ * 30-second step of the last code accepted, so a code can't be used twice.
+ *
+ * The secret is stored as is: it has to be readable to check a code. A
+ * database leak would give it away, but not the bcrypt-hashed password it is
+ * the second factor to.
+ */
+export const userTwoFactor = pgTable("user_two_factor", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  /** Base32, as authenticator apps take it. */
+  secret: text("secret").notNull(),
+  enabledAt: timestamp("enabled_at", { withTimezone: true }),
+  lastStep: integer("last_step"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * One-time codes for when the authenticator is lost: ten, made when
+ * two-factor is turned on and whenever asked for again (which voids the old
+ * ones). Only their SHA-256 is stored; each works once.
+ */
+export const recoveryCodes = pgTable(
+  "recovery_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    codeHash: text("code_hash").notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("recovery_codes_user_code_unique").on(t.userId, t.codeHash)],
+);
+
+/**
+ * A sign-in halfway through: the password was right, the account has
+ * two-factor on, and the code is still to come (/login/two-factor). Held by a
+ * short-lived cookie whose SHA-256 is the key here; five wrong codes and it's
+ * gone, back to the password.
+ */
+export const loginChallenges = pgTable(
+  "login_challenges",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Where to go once through — already checked by safeNextPath. */
+    next: text("next"),
+    attempts: integer("attempts").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("login_challenges_user_idx").on(t.userId)],
+);
+
+/* --------------------------------------------------------- admin API keys */
+
+/**
+ * A key an admin issues to themselves on /admin/api-keys, for scripts and for
+ * Claude (the oobee-admin skill). It acts as that admin through
+ * /api/admin/v1: everything the console can do, nothing it can't, and every
+ * action lands in the audit log under the admin's name with the key's id
+ * (audit_log.api_key_id).
+ *
+ * Only the SHA-256 of the key is stored, as with sessions; it is shown once,
+ * when made. `hint` is its first few characters, so a list can tell keys
+ * apart. A key stops working when revoked, when it expires, or when its owner
+ * is no longer an admin or is suspended (both also revoke it outright, so a
+ * re-promoted account doesn't get old keys back).
+ */
+export const adminApiKeys = pgTable(
+  "admin_api_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** What it's for, in the owner's words: "Claude on my laptop". */
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    hint: text("hint").notNull(),
+    /** Null: never expires. */
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    /** Written at most once a minute (lib/api-keys.ts), not on every request. */
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    lastUsedIp: text("last_used_ip"),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedBy: uuid("revoked_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("admin_api_keys_token_hash_unique").on(t.tokenHash),
+    index("admin_api_keys_user_idx").on(t.userId),
+  ],
+);
+
 /* -------------------------------------------------------------- audit log */
 
 export const auditLog = pgTable(
@@ -1317,6 +1433,14 @@ export const auditLog = pgTable(
     entity: text("entity"),
     entityId: text("entity_id"),
     meta: jsonb("meta"),
+    /**
+     * The API key the action came in on; null for the console, the grader and
+     * account events. Filled in by default from the request's actor scope
+     * (db/actor-scope.ts), so none of the audit writers has to remember it.
+     */
+    apiKeyId: uuid("api_key_id")
+      .references(() => adminApiKeys.id, { onDelete: "set null" })
+      .$defaultFn(() => currentApiKeyId() ?? sql`null`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -1400,6 +1524,7 @@ export type Selection = typeof selections.$inferSelect;
 export type StatPlayer = typeof statPlayers.$inferSelect;
 export type PlayerSeasonStat = typeof playerSeasonStats.$inferSelect;
 export type PlayerGameStat = typeof playerGameStats.$inferSelect;
+export type AdminApiKey = typeof adminApiKeys.$inferSelect;
 export type Invitation = typeof invitations.$inferSelect;
 export type NewInvitation = typeof invitations.$inferInsert;
 export type Subscription = typeof subscriptions.$inferSelect;

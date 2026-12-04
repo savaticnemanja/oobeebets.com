@@ -1,7 +1,7 @@
 import "server-only";
 import { lt } from "drizzle-orm";
 import { db } from "@/db";
-import { passwordResets, sessions } from "@/db/schema";
+import { loginChallenges, passwordResets, sessions } from "@/db/schema";
 import { claim } from "@/lib/sync-claim";
 import { purgeUnconfirmed } from "@/lib/waitlist";
 
@@ -16,6 +16,8 @@ export async function sweepExpired(): Promise<void> {
   const now = new Date();
   const gone = await db.delete(sessions).where(lt(sessions.expiresAt, now)).returning({ id: sessions.id });
   await db.delete(passwordResets).where(lt(passwordResets.expiresAt, now));
+  // Two-factor sign-ins nobody finished.
+  await db.delete(loginChallenges).where(lt(loginChallenges.expiresAt, now));
   if (gone.length > 0) console.log(`[sweep] removed ${gone.length} expired session${gone.length === 1 ? "" : "s"}`);
   // Waitlist addresses nobody confirmed within the week, with their answers.
   const unconfirmed = await purgeUnconfirmed();

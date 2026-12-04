@@ -32,7 +32,7 @@ export async function SiteHeader() {
             <UserMenu
               email={auth.user.email}
               username={auth.user.username}
-              isAdmin={auth.isAdmin}
+              isAdmin={auth.user.role === "admin"}
             />
           ) : (
             <>
@@ -46,7 +46,7 @@ export async function SiteHeader() {
               </Button>
             </>
           )}
-          <MobileNav isAuthed={Boolean(auth)} isAdmin={auth?.isAdmin ?? false} />
+          <MobileNav isAuthed={Boolean(auth)} isAdmin={auth?.user.role === "admin"} />
         </div>
       </div>
     </header>

@@ -50,6 +50,29 @@ export async function dropTester(sql, email = TESTER_EMAIL) {
   await sql`delete from users where email = ${email}`;
 }
 
+/** The authenticator secret fixture admins get (base32). Never a real account's. */
+export const FIXTURE_TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+
+/**
+ * Two-factor on for an account that doesn't have it, so a session minted for
+ * it (with mfa_verified_at) is an admin's: getAuth grants admin powers only
+ * with two-factor on. Returns the undo, which takes it off again only if this
+ * put it there — run against a dev database, its admin keeps their own
+ * authenticator, and doesn't end up needing codes from the fixture's.
+ */
+export async function ensureTwoFactor(sql, userId) {
+  const rows = await sql`
+    insert into user_two_factor (user_id, secret, enabled_at)
+    values (${userId}, ${FIXTURE_TOTP_SECRET}, now())
+    on conflict (user_id) do update set secret = excluded.secret, enabled_at = now()
+      where user_two_factor.enabled_at is null
+    returning user_id`;
+  const added = rows.length > 0;
+  return async () => {
+    if (added) await sql`delete from user_two_factor where user_id = ${userId}`;
+  };
+}
+
 /** Odds spread across favourites and dogs so the maths has something to chew. */
 const PRICES = [-110, -125, +105, -150, +140, -200, +175, -105];
 

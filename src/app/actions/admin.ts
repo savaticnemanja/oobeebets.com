@@ -6,6 +6,8 @@ import { db } from "@/db";
 import { auditLog, games, parlaySelectionLegs, parlays, picks, selections, slates, users } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth";
 import { canManageRole, requireAdmin, revokeAllSessions } from "@/lib/auth";
+import { revokeUserApiKeys } from "@/lib/api-keys";
+import { disableTwoFactor, isTwoFactorOn } from "@/lib/two-factor";
 import { fieldErrorsFrom, optionalNumber, settleSchema, unitsSchema, type ActionState } from "@/lib/validation";
 import { isValidSlateDate, slateDateString } from "@/lib/slate-date";
 import { freezeLine } from "@/lib/odds/board";
@@ -576,9 +578,12 @@ export async function setUserRoleAction(
     .set({ role: parsed.data.role, updatedAt: new Date() })
     .where(eq(users.id, target.id));
 
-  // A demoted admin must lose admin pages immediately, not at session expiry.
+  // A demoted admin must lose admin pages immediately, not at session expiry,
+  // and their API keys with them: revoked, not merely refused, so being made
+  // admin again some day doesn't bring the old keys back.
   if (target.role === "admin" && parsed.data.role === "user") {
     await revokeAllSessions(target.id);
+    await revokeUserApiKeys(target.id, actor.user.id);
   }
 
   await audit(actor, "user.role_changed", "user", target.id, {
@@ -627,6 +632,7 @@ export async function setUserSuspendedAction(
       .set({ suspendedAt: new Date(), suspendedReason: reason || null, suspendedBy: actor.user.id, updatedAt: new Date() })
       .where(eq(users.id, target.id));
     await revokeAllSessions(target.id);
+    await revokeUserApiKeys(target.id, actor.user.id);
     await audit(actor, "user.suspended", "user", target.id, { email: target.email, reason });
   } else {
     if (!target.suspendedAt) return { ok: true, message: `@${target.username} isn't suspended.` };
@@ -642,6 +648,39 @@ export async function setUserSuspendedAction(
   return {
     ok: true,
     message: suspend === "yes" ? `@${target.username} is suspended and signed out everywhere.` : `@${target.username} can sign in again.`,
+  };
+}
+
+/**
+ * Takes two-factor off someone else's account, for when they've lost their
+ * phone and their recovery codes. Their sessions and API keys go with it: a
+ * lost authenticator can be a stolen one. They sign in with the password and
+ * set it up again — an admin is sent straight to that.
+ */
+export async function resetUserTwoFactorAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const actor = await requireAdmin();
+  const id = z.string().uuid().safeParse(formData.get("userId"));
+  if (!id.success) return { ok: false, error: "Bad request" };
+
+  const [target] = await db.select().from(users).where(eq(users.id, id.data)).limit(1);
+  if (!target) return { ok: false, error: "User not found" };
+  if (target.id === actor.user.id) {
+    return { ok: false, error: "Not your own — turn it off from Settings, or use a recovery code." };
+  }
+  if (!(await isTwoFactorOn(target.id))) return { ok: true, message: `@${target.username} doesn't have two-factor on.` };
+
+  await disableTwoFactor(target.id);
+  await revokeAllSessions(target.id);
+  const keys = await revokeUserApiKeys(target.id, actor.user.id);
+  await audit(actor, "user.two_factor_reset", "user", target.id, { email: target.email, keysRevoked: keys });
+
+  revalidatePath("/admin/users", "layout");
+  return {
+    ok: true,
+    message: `Two-factor is off for @${target.username}, and they're signed out everywhere${keys ? ` (${keys} API key${keys === 1 ? "" : "s"} revoked)` : ""}.`,
   };
 }
 

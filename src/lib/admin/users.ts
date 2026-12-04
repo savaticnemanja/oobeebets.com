@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { feedback, invitations, reports, sessions, users } from "@/db/schema";
+import { feedback, invitations, recoveryCodes, reports, sessions, userTwoFactor, users } from "@/db/schema";
 import type { Role } from "@/db/schema";
 import { liveSubscriptions } from "@/lib/billing/access";
 import { formatDate } from "@/lib/i18n/format";
@@ -168,13 +168,15 @@ export interface UserDetail {
   reportsAgainst: { open: number; total: number };
   reportsFiled: number;
   feedback: { id: string; kind: string; body: string; createdAt: Date; resolvedAt: Date | null }[];
+  /** On since `enabledAt`, or null; recovery codes not yet used. */
+  twoFactor: { enabledAt: Date | null; recoveryCodesLeft: number };
 }
 
 export async function getUserDetail(id: string): Promise<UserDetail | null> {
   const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1);
   if (!user) return null;
 
-  const [[c], sess, [invite], [against], [{ n: filed }], fb, plans] = await Promise.all([
+  const [[c], sess, [invite], [against], [{ n: filed }], fb, plans, [tf]] = await Promise.all([
     db.execute<Record<string, number>>(sql`
       select
         (select count(*)::int from posts where author_id = ${id} and parent_id is null) as posts,
@@ -214,6 +216,14 @@ export async function getUserDetail(id: string): Promise<UserDetail | null> {
       .orderBy(desc(isNull(feedback.resolvedAt)), desc(feedback.createdAt))
       .limit(5),
     livePlans([id]),
+    db
+      .select({
+        enabledAt: userTwoFactor.enabledAt,
+        left: sql<number>`(select count(*)::int from ${recoveryCodes} r where r.user_id = ${id} and r.used_at is null)`,
+      })
+      .from(userTwoFactor)
+      .where(eq(userTwoFactor.userId, id))
+      .limit(1),
   ]);
 
   return {
@@ -235,6 +245,7 @@ export async function getUserDetail(id: string): Promise<UserDetail | null> {
     reportsAgainst: against,
     reportsFiled: filed,
     feedback: fb,
+    twoFactor: { enabledAt: tf?.enabledAt ?? null, recoveryCodesLeft: tf?.enabledAt ? tf.left : 0 },
   };
 }
 

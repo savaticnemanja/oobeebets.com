@@ -26,6 +26,7 @@ import { Avatar } from "@/components/social/identity";
 import { LocalTime } from "@/components/local-time";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ResetTwoFactorControl } from "@/components/admin/reset-two-factor";
 
 export const metadata: Metadata = { title: "User" };
 
@@ -86,6 +87,17 @@ export default async function AdminUserPage({
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="truncate text-2xl font-semibold tracking-tight">{name}</h1>
               {user.role === "admin" && <Badge variant="brand">admin</Badge>}
+              {detail.twoFactor.enabledAt ? (
+                <Badge variant="hit" title={`Recovery codes left: ${detail.twoFactor.recoveryCodesLeft}`}>
+                  2FA on
+                </Badge>
+              ) : (
+                user.role === "admin" && (
+                  <Badge variant="pending" title="Admin powers wait until they set up two-factor">
+                    no 2FA yet
+                  </Badge>
+                )
+              )}
               {user.suspendedAt && <Badge variant="miss">suspended</Badge>}
               {detail.plan && <Badge>{detail.plan}</Badge>}
             </div>
@@ -109,6 +121,9 @@ export default async function AdminUserPage({
             <Badge variant="outline">{user.role} · you</Badge>
           ) : (
             <>
+              {detail.twoFactor.enabledAt && (
+                <ResetTwoFactorControl userId={user.id} username={user.username} isAdmin={user.role === "admin"} />
+              )}
               <SuspendControl userId={user.id} username={user.username} suspended={Boolean(user.suspendedAt)} />
               <RoleControl userId={user.id} email={user.email} role={user.role} />
             </>

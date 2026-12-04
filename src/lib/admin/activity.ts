@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLog, games, picks, selections, users } from "@/db/schema";
+import { adminApiKeys, auditLog, games, picks, selections, users } from "@/db/schema";
 import { lineLabel, eventLabel } from "@/lib/odds/markets";
 import { CATEGORY_NOUN, type PickCategory } from "@/lib/board";
 import { formatDate, formatOdds, formatSlateDate } from "@/lib/i18n/format";
@@ -30,7 +30,7 @@ const PATTERNS: Record<ActivityType, string[]> = {
   board: ["slate.%", "pick.created", "pick.deleted", "picks.reordered", "pick.featured", "pick.unfeatured", "parlay.%"],
   results: ["pick.settled.%", "pick.unsettled", "selection.%"],
   people: ["user.%", "billing.%"],
-  access: ["invite.%", "waitlist.%"],
+  access: ["invite.%", "waitlist.%", "api_key.%"],
   inbox: ["report.%", "post.removed", "feedback.%"],
   messages: ["announcement.%"],
 };
@@ -59,6 +59,8 @@ export interface ActivityItem {
   detail: string | null;
   href: string | null;
   tone: Tone;
+  /** The API key's name, when it was done through one (/admin/api-keys); null from the console. */
+  via: string | null;
 }
 
 type Meta = Record<string, unknown>;
@@ -101,9 +103,11 @@ export async function getActivity({
       actorName: users.displayName,
       actorUsername: users.username,
       actorAvatar: users.avatarId,
+      viaKey: adminApiKeys.name,
     })
     .from(auditLog)
     .leftJoin(users, eq(users.id, auditLog.actorId))
+    .leftJoin(adminApiKeys, eq(adminApiKeys.id, auditLog.apiKeyId))
     .where(where.length ? and(...where) : undefined)
     .orderBy(desc(auditLog.createdAt), desc(auditLog.id))
     .limit(limit + 1);
@@ -118,6 +122,7 @@ interface Row {
   actorName: string | null;
   actorUsername: string | null;
   actorAvatar: string | null;
+  viaKey: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -155,7 +160,7 @@ async function describe(rows: Row[]): Promise<ActivityItem[]> {
   const selBy = new Map(selRows.map((s) => [s.sel.id, s]));
   const userBy = new Map(userRows.map((u) => [u.id, u]));
 
-  return rows.map(({ row, actorName, actorUsername, actorAvatar }) => {
+  return rows.map(({ row, actorName, actorUsername, actorAvatar, viaKey }) => {
     const meta = (row.meta ?? {}) as Meta;
     const a = row.action;
     const pick = row.entityId ? pickBy.get(row.entityId) : undefined;
@@ -254,6 +259,28 @@ async function describe(rows: Row[]): Promise<ActivityItem[]> {
     } else if (a === "user.password_reset") {
       text = "Reset their password with an emailed link";
       href = row.entityId ? `/admin/users/${row.entityId}` : null;
+    } else if (a === "user.two_factor_enabled") {
+      text = "Turned on two-factor sign-in";
+      href = row.entityId ? `/admin/users/${row.entityId}` : null;
+      tone = "hit";
+    } else if (a === "user.two_factor_disabled") {
+      text = "Turned off two-factor sign-in";
+      href = row.entityId ? `/admin/users/${row.entityId}` : null;
+      tone = "miss";
+    } else if (a === "user.two_factor_reset") {
+      const who = target ? `@${target.username}` : (str(meta.email) ?? "an account");
+      text = `Reset ${who}'s two-factor`;
+      detail = num(meta.keysRevoked) ? `${meta.keysRevoked} API key${meta.keysRevoked === 1 ? "" : "s"} revoked` : "signed out everywhere";
+      href = row.entityId ? `/admin/users/${row.entityId}` : null;
+      tone = "miss";
+    } else if (a === "user.recovery_code_used") {
+      text = "Signed in with a recovery code";
+      detail = num(meta.left) !== null ? `${meta.left} left` : null;
+      href = row.entityId ? `/admin/users/${row.entityId}` : null;
+      tone = "pending";
+    } else if (a === "user.recovery_codes_regenerated") {
+      text = "Made new two-factor recovery codes";
+      href = row.entityId ? `/admin/users/${row.entityId}` : null;
     } else if (a === "user.password_changed") {
       text = "Changed their password";
       href = row.entityId ? `/admin/users/${row.entityId}` : null;
@@ -332,6 +359,19 @@ async function describe(rows: Row[]): Promise<ActivityItem[]> {
     } else if (a === "announcement.tested") {
       text = `Sent themselves a test of “${str(meta.heading) ?? "an announcement"}”`;
       href = "/admin/announce";
+    } else if (a === "api_key.created") {
+      text = `Made an API key, “${str(meta.name) ?? "unnamed"}”`;
+      detail = [str(meta.hint) ? `${meta.hint}…` : null, str(meta.expires) ? `expires ${formatDate(new Date(meta.expires as string))}` : "never expires"]
+        .filter(Boolean)
+        .join(" · ");
+      href = "/admin/api-keys";
+      tone = "brand";
+    } else if (a === "api_key.revoked") {
+      const whose = meta.own === false && str(meta.owner) ? ` (${meta.owner}'s)` : "";
+      text = `Revoked the API key “${str(meta.name) ?? "unnamed"}”${whose}`;
+      detail = str(meta.hint) ? `${meta.hint}…` : null;
+      href = "/admin/api-keys";
+      tone = "miss";
     } else if (a === "announcement.failed") {
       text = `Couldn't send “${str(meta.heading) ?? "an announcement"}”`;
       detail = str(meta.error);
@@ -353,6 +393,7 @@ async function describe(rows: Row[]): Promise<ActivityItem[]> {
       detail: detail || null,
       href,
       tone,
+      via: row.apiKeyId ? (viaKey ?? "a deleted key") : null,
     };
   });
 }

@@ -7,7 +7,8 @@ import bcrypt from "bcryptjs";
 import { and, eq, gt, isNull, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { notePresence } from "@/lib/presence";
-import { sessions, users, rateLimits } from "@/db/schema";
+import { actorScope } from "@/db/actor-scope";
+import { sessions, users, rateLimits, userTwoFactor } from "@/db/schema";
 import type { User } from "@/db/schema";
 
 export const SESSION_COOKIE = "oobee_session";
@@ -49,7 +50,11 @@ export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export async function createSession(userId: string): Promise<string> {
+/**
+ * `mfa`: the sign-in passed the second factor (lib/two-factor.ts). An account
+ * with two-factor on can only use a session made with it.
+ */
+export async function createSession(userId: string, { mfa = false }: { mfa?: boolean } = {}): Promise<string> {
   const token = randomBytes(32).toString("base64url");
   const h = await headers();
 
@@ -59,6 +64,7 @@ export async function createSession(userId: string): Promise<string> {
     expiresAt: new Date(Date.now() + SESSION_TTL_MS),
     userAgent: h.get("user-agent")?.slice(0, 400) ?? null,
     ip: clientIp(h),
+    mfaVerifiedAt: mfa ? new Date() : null,
   });
 
   const jar = await cookies();
@@ -100,29 +106,57 @@ export async function revokeOtherSessions(userId: string): Promise<void> {
 
 export interface AuthContext {
   user: User;
+  /**
+   * Admin powers: the admin role *and* two-factor on. An admin without it is
+   * an ordinary member until they turn it on (/settings/two-factor) — see
+   * needsTwoFactorForAdmin.
+   */
   isAdmin: boolean;
+  /** Two-factor is on for this account (and so this session passed it). */
+  twoFactor: boolean;
 }
+
+/** An admin by role who can't use it yet: two-factor isn't on. */
+export function needsTwoFactorForAdmin(auth: AuthContext | null): boolean {
+  return Boolean(auth && auth.user.role === "admin" && !auth.twoFactor);
+}
+
+export const TWO_FACTOR_SETUP_PATH = "/settings/two-factor";
 
 /**
  * Resolves the current request's user. `cache()` dedupes it across every
  * server component in a single render — the layout, the page and any nested
  * component share one query.
+ *
+ * Inside an /api/admin/v1 request the actor is the admin whose API key it
+ * came in on, already checked (lib/api-keys.ts): the API runs the console's
+ * own actions, and this is how their requireAdmin() sees that admin. The
+ * scope is set by that route handler alone, so a key is never accepted
+ * anywhere else — not by a page, not by a server action.
  */
 export const getAuth = cache(async (): Promise<AuthContext | null> => {
+  const scoped = actorScope.getStore();
+  if (scoped) return scoped.auth as AuthContext;
+
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
   const rows = await db
-    .select({ user: users, session: sessions })
+    .select({ user: users, session: sessions, twoFactorOn: userTwoFactor.enabledAt })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
+    .leftJoin(userTwoFactor, eq(userTwoFactor.userId, users.id))
     // A suspended account reads as signed out, whatever cookie it still holds.
     .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, new Date()), isNull(users.suspendedAt)))
     .limit(1);
 
   const row = rows[0];
   if (!row) return null;
+  // With two-factor on, a session that never passed it is no session at all:
+  // whatever path made it from a password alone, it doesn't get in.
+  const twoFactor = Boolean(row.twoFactorOn);
+  if (twoFactor && !row.session.mfaVerifiedAt) return null;
 
   // Sliding expiry, but only written once a day so a busy session does not
   // issue a write on every request.
@@ -139,7 +173,8 @@ export const getAuth = cache(async (): Promise<AuthContext | null> => {
 
   return {
     user: row.user,
-    isAdmin: row.user.role === "admin",
+    isAdmin: row.user.role === "admin" && twoFactor,
+    twoFactor,
   };
 });
 
@@ -175,6 +210,8 @@ export async function requireAdmin(): Promise<AuthContext> {
  */
 export async function requireAdminPage(): Promise<AuthContext> {
   const auth = await getAuth();
+  // An admin who hasn't turned two-factor on is sent to do it, not 404ed.
+  if (needsTwoFactorForAdmin(auth)) redirect(`${TWO_FACTOR_SETUP_PATH}?next=/admin`);
   if (!auth?.isAdmin) notFound();
   return auth;
 }

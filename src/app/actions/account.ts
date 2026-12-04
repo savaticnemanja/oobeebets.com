@@ -49,7 +49,9 @@ export async function deleteAccountAction(_prev: ActionState, formData: FormData
   }
 
   const { id, email } = auth.user;
-  if (auth.isAdmin) {
+  // The role, not isAdmin: an admin who hasn't turned two-factor on is still
+  // one of the admins, and the last one mustn't be able to leave.
+  if (auth.user.role === "admin") {
     const [{ n }] = await db
       .select({ n: sql<number>`count(*)::int` })
       .from(users)

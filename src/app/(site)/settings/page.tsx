@@ -45,15 +45,21 @@ export default async function SettingsPage() {
         <p>
           Signed in as <span className="text-fg">{auth.user.email}</span>.
         </p>
-        {auth.isAdmin && (
+        {auth.user.role === "admin" && (
           <div className="flex items-center gap-3">
             <Badge variant="brand">
               <Shield className="size-3" aria-hidden="true" />
               {auth.user.role}
             </Badge>
-            <Link href="/admin" className="text-brand hover:underline">
-              Open admin panel
-            </Link>
+            {auth.isAdmin ? (
+              <Link href="/admin" className="text-brand hover:underline">
+                Open admin panel
+              </Link>
+            ) : (
+              <Link href="/settings/two-factor?next=/admin" className="text-brand hover:underline">
+                Set up two-factor to open the admin panel
+              </Link>
+            )}
           </div>
         )}
       </DocSection>
@@ -138,6 +144,15 @@ export default async function SettingsPage() {
         <p>
           You&apos;re signed in on this device for 30 days. Signing out revokes the session
           on the server immediately. Changing your password signs out every other device.
+        </p>
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span>
+            Two-factor sign-in is <span className={auth.twoFactor ? "text-hit" : "text-fg"}>{auth.twoFactor ? "on" : "off"}</span>
+            {auth.user.role === "admin" && !auth.twoFactor ? " (admins need it)" : ""}.
+          </span>
+          <Link href="/settings/two-factor" className="text-brand hover:underline">
+            {auth.twoFactor ? "Manage" : "Set it up"}
+          </Link>
         </p>
         <div className="pt-1 text-fg">
           <ChangePasswordForm email={auth.user.email} />

@@ -11,6 +11,7 @@ import {
   Flag,
   History,
   Hourglass,
+  KeyRound,
   Layers,
   LayoutDashboard,
   LogOut,
@@ -85,6 +86,10 @@ const NAV: { label?: string; items: NavItem[] }[] = [
       { href: "/admin/feedback", label: "Feedback", icon: MessageSquareText, badge: "feedback" },
       { href: "/admin/announce", label: "Announce", icon: Megaphone },
     ],
+  },
+  {
+    label: "Automation",
+    items: [{ href: "/admin/api-keys", label: "API keys", icon: KeyRound }],
   },
 ];
 

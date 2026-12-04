@@ -260,6 +260,20 @@
       "when": 1793739550549,
       "tag": "0036_subscriptions",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796405456828,
+      "tag": "0037_admin_api_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796406772744,
+      "tag": "0038_two_factor",
+      "breakpoints": true
     }
   ]
 }

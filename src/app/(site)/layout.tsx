@@ -25,7 +25,8 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
             name: displayNameOf(auth.user),
             username: auth.user.username,
             avatarId: auth.user.avatarId,
-            isAdmin: auth.isAdmin,
+            // The Admin link, by role: one without two-factor yet follows it to set it up.
+            isAdmin: auth.user.role === "admin",
           }}
         >
           {children}

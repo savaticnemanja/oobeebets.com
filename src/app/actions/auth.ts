@@ -8,6 +8,7 @@ import { users } from "@/db/schema";
 import { clientIp, createSession, destroySession, fakeVerify, rateLimit, verifyPassword } from "@/lib/auth";
 import { loginSchema, fieldErrorsFrom, type ActionState } from "@/lib/validation";
 import { safeNextPath } from "@/lib/safe-next";
+import { isTwoFactorOn, startLoginChallenge } from "@/lib/two-factor";
 
 const LOGIN_LIMIT = 10;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
@@ -64,15 +65,24 @@ export async function loginAction(
     return { ok: false, error: "This account is suspended. If you think that's a mistake, reply to any email we've sent you." };
   }
 
+  // Back to wherever sent them to sign in — the form has always carried
+  // ?next=, but this used to drop it on the floor — else to the feed.
+  const next = safeNextPath(formData.get("next")?.toString());
+
+  // With two-factor on, the password only gets them to the code. Nothing is
+  // recorded as a sign-in until the code is right (verifyLoginCodeAction).
+  if (await isTwoFactorOn(user.id)) {
+    await startLoginChallenge(user.id, next);
+    redirect("/login/two-factor");
+  }
+
   await db
     .update(users)
     .set({ failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() })
     .where(eq(users.id, user.id));
 
   await createSession(user.id);
-  // Back to wherever sent them to sign in — the form has always carried
-  // ?next=, but this used to drop it on the floor — else to the feed.
-  redirect(safeNextPath(formData.get("next")?.toString()) ?? "/home");
+  redirect(next ?? "/home");
 }
 
 export async function logoutAction(): Promise<void> {

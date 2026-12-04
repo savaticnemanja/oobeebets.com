@@ -9,6 +9,12 @@ const nextConfig: NextConfig = {
   // Emits a self-contained server bundle so the Docker runtime stage can ship
   // without node_modules. See Dockerfile.
   output: "standalone",
+  // The oobee-admin skill is served from its one copy in the repo (see
+  // app/api/admin/v1/skill); read from disk at runtime, so it has to be
+  // traced into the standalone bundle by name.
+  outputFileTracingIncludes: {
+    "/api/admin/v1/skill": ["./.claude/skills/oobee-admin/**/*"],
+  },
   poweredByHeader: false,
   reactStrictMode: true,
   compress: true,

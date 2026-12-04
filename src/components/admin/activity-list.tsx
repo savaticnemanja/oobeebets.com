@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Bot, UserRound } from "lucide-react";
+import { Bot, KeyRound, UserRound } from "lucide-react";
 import { Avatar } from "@/components/social/identity";
 import { LocalTime } from "@/components/local-time";
 import type { ActivityItem, Tone } from "@/lib/admin/activity";
@@ -30,7 +30,18 @@ function Row({ item }: { item: ActivityItem }) {
         <p className="text-sm leading-snug text-fg-muted">
           <span className="font-medium text-fg">{who}</span> {item.text}
         </p>
-        {item.detail && <p className="mt-0.5 truncate text-xs text-fg-subtle">{item.detail}</p>}
+        {(item.detail || item.via) && (
+          <p className="mt-0.5 truncate text-xs text-fg-subtle">
+            {item.detail}
+            {item.detail && item.via && " · "}
+            {item.via && (
+              <span className="inline-flex items-center gap-1 align-bottom" title="Done through an API key">
+                <KeyRound className="size-3" aria-hidden="true" />
+                via API key “{item.via}”
+              </span>
+            )}
+          </p>
+        )}
       </div>
       <div className="flex shrink-0 items-center gap-2 pt-0.5">
         <span aria-hidden="true" className={cn("size-1.5 rounded-full", TONE_DOT[item.tone])} />

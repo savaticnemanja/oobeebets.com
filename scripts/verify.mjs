@@ -49,6 +49,7 @@ import { safeNextPath } from "../src/lib/safe-next.ts";
 import { signupSurveySchema } from "../src/lib/signup-survey.ts";
 import { unitsSchema } from "../src/lib/validation.ts";
 import { checkFormToken, signFormToken } from "../src/lib/form-token.ts";
+import { base32Encode, codeAt, matchStep, stepAt } from "../src/lib/totp.ts";
 import { planNewsletterSync } from "../src/lib/newsletter-plan.ts";
 import { NFL_TEAM_ABBR, gradeProp, playerKey } from "../src/lib/odds/props.ts";
 import {
@@ -86,8 +87,10 @@ import {
   createSlate,
   dropSlate,
   ensureTester,
+  ensureTwoFactor,
   dropTester,
   slateDateString,
+  FIXTURE_TOTP_SECRET,
   STATS_SEASON,
   seedStatsFixture,
   dropStatsFixture,
@@ -111,6 +114,8 @@ if (!admin) {
 }
 
 const TESTER_EMAIL = (await ensureTester(sql)).email;
+// Admin powers need two-factor on (getAuth); undone at teardown if added here.
+const undoAdminTwoFactor = await ensureTwoFactor(sql, admin.id);
 
 const today = slateDateString();
 await dropSlate(sql, today);
@@ -211,9 +216,11 @@ async function sessionFor(email) {
   const [user] = await sql`select id from users where email = ${email}`;
   const token = randomBytes(32).toString("base64url");
   const tokenHash = createHash("sha256").update(token).digest("hex");
+  // As a sign-in that passed two-factor: an account with it on is signed out
+  // on any session that didn't (getAuth). Nothing for one without it.
   await sql`
-    insert into sessions (user_id, token_hash, expires_at)
-    values (${user.id}, ${tokenHash}, ${new Date(Date.now() + 3600_000)})
+    insert into sessions (user_id, token_hash, expires_at, mfa_verified_at)
+    values (${user.id}, ${tokenHash}, ${new Date(Date.now() + 3600_000)}, now())
   `;
   return { token, cleanup: () => sql`delete from sessions where token_hash = ${tokenHash}` };
 }
@@ -449,7 +456,7 @@ console.log("\nStripe webhook (/api/webhooks/stripe)");
 
 console.log("\nAccess control");
 
-const adminRoutes = ["/admin", "/admin/activity", "/admin/slate", "/admin/settle", "/admin/users", "/admin/waitlist", "/admin/announce", "/admin/feedback"];
+const adminRoutes = ["/admin", "/admin/activity", "/admin/slate", "/admin/settle", "/admin/users", "/admin/waitlist", "/admin/announce", "/admin/feedback", "/admin/api-keys"];
 
 {
   for (const route of adminRoutes) {
@@ -1109,12 +1116,209 @@ console.log("\nPost counters");
   await sql`delete from posts where id = ${post.id}`;
 }
 
+/* ---------------------------------------------------- 9. admin API keys */
+
+// A key is the admin console over HTTP (lib/admin-api), so the same lines
+// hold as for the console itself: only a live admin's key opens it, a cookie
+// doesn't, a key opens nothing else, the console's own rules still refuse,
+// and everything a key does is on the audit log as its admin, marked with it.
+
+console.log("\nAdmin API keys");
+
+{
+  const API = `${APP_URL}/api/admin/v1`;
+  const made = [];
+  async function makeKey(userId, { expiresAt = null, revokedAt = null } = {}) {
+    const token = `oob_admin_${randomBytes(32).toString("base64url")}`;
+    const [row] = await sql`
+      insert into admin_api_keys (user_id, name, token_hash, hint, expires_at, revoked_at)
+      values (${userId}, 'verify', ${createHash("sha256").update(token).digest("hex")}, ${token.slice(0, 14)}, ${expiresAt}, ${revokedAt})
+      returning id`;
+    made.push(row.id);
+    return { token, id: row.id };
+  }
+  const call = (path, { token, method = "GET", body, headers = {} } = {}) =>
+    fetch(`${API}${path}`, {
+      method,
+      redirect: "manual",
+      headers: {
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(body !== undefined ? { "content-type": "application/json" } : {}),
+        ...headers,
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+
+  const [tester] = await sql`select id from users where email = ${TESTER_EMAIL}`;
+  const good = await makeKey(admin.id);
+  const testerKey = await makeKey(tester.id);
+  const revoked = await makeKey(admin.id, { revokedAt: new Date() });
+  const expired = await makeKey(admin.id, { expiresAt: new Date(Date.now() - 60_000) });
+
+  check((await call("")).status === 401, "no key is refused");
+  check((await call("", { token: "oob_admin_not-a-real-key-at-all" })).status === 401, "an unknown key is refused");
+  check((await call("", { token: testerKey.token })).status === 401, "a non-admin's key is refused");
+  check((await call("", { token: revoked.token })).status === 401, "a revoked key is refused");
+  check((await call("", { token: expired.token })).status === 401, "an expired key is refused");
+
+  // Cookies don't open the API (a page in another tab could drive it), and a
+  // key doesn't open the console's pages.
+  const s = await sessionFor(ADMIN_EMAIL);
+  check(
+    (await call("/overview", { headers: { cookie: `oobee_session=${s.token}` } })).status === 401,
+    "an admin's session cookie alone doesn't open the API",
+  );
+  await s.cleanup();
+  const page = await fetch(`${APP_URL}/admin`, { headers: { authorization: `Bearer ${good.token}` }, redirect: "manual" });
+  check(page.status === 404, "a key doesn't open the console pages", `-> ${page.status}`);
+
+  const cat = await (await call("", { token: good.token })).json();
+  const ops = cat.data?.operations ?? [];
+  check(cat.ok && ops.length >= 30, "the catalog lists every operation", `n=${ops.length}`);
+  check(
+    ops.every((o) => o.input?.type === "object" && (o.method === "GET") === (o.kind === "read")),
+    "each operation has its parameters' schema and the method for its kind",
+  );
+  check(
+    ["slate.publish", "picks.settle", "users.suspend", "announcements.send"].every((n) => ops.find((o) => o.name === n)?.confirm),
+    "public and irreversible operations are marked confirm",
+  );
+
+  const ov = await call("/overview", { token: good.token });
+  const ovBody = await ov.json();
+  check(ov.status === 200 && ovBody.ok && typeof ovBody.data?.badges?.settle === "number", "a read answers", `-> ${ov.status}`);
+
+  // Counted now, not at the top: earlier sections delete fixture picks.
+  const [{ n: onSlate }] = await sql`select count(*)::int as n from picks where slate_date = ${today}`;
+  const sl = await (await call(`/slate?date=${today}`, { token: good.token })).json();
+  check(sl.ok && sl.data.published && sl.data.picks.length === onSlate, "the slate reads as the database has it", `picks=${sl.data?.picks?.length}/${onSlate}`);
+
+  check((await call("/overview", { token: good.token, method: "POST", body: {} })).status === 405, "a read refuses POST");
+  check((await call("/picks.feature", { token: good.token })).status === 405, "a write refuses GET");
+  check((await call("/no.such.thing", { token: good.token })).status === 404, "an unknown operation is 404");
+  const bad = await call("/picks.feature", { token: good.token, method: "POST", body: { pickId: "nope", featured: "yes" } });
+  const badBody = await bad.json();
+  check(bad.status === 400 && badBody.fieldErrors?.pickId, "parameters are checked against the schema", `-> ${bad.status}`);
+
+  // A real write, through the console's own action, on the audit log as the
+  // admin and marked with the key.
+  const [pick] = await sql`select id, featured from picks where slate_date = ${today} order by category, rank limit 1`;
+  const flip = await call("/picks.feature", { token: good.token, method: "POST", body: { pickId: pick.id, featured: !pick.featured } });
+  const [after] = await sql`select featured from picks where id = ${pick.id}`;
+  check(flip.status === 200 && after.featured === !pick.featured, "a write does what the console does", `-> ${flip.status}`);
+  const [logged] = await sql`
+    select actor_id, api_key_id from audit_log
+    where entity = 'pick' and entity_id = ${pick.id} order by created_at desc limit 1`;
+  check(logged?.actor_id === admin.id && logged?.api_key_id === good.id, "it's logged as the key's admin, marked with the key");
+  await call("/picks.feature", { token: good.token, method: "POST", body: { pickId: pick.id, featured: pick.featured } });
+
+  // The console's rules still refuse: the fixture slate is published.
+  const del = await call("/picks.delete", { token: good.token, method: "POST", body: { pickId: pick.id } });
+  const delBody = await del.json();
+  check(del.status === 422 && /published/i.test(delBody.error ?? ""), "the console's own rules refuse with their reason", `-> ${del.status} ${delBody.error ?? ""}`);
+  const [still] = await sql`select count(*)::int as n from picks where id = ${pick.id}`;
+  check(still.n === 1, "and nothing changed");
+
+  // The user lookup never hands back a password hash.
+  const who = await (await call(`/user?email=${encodeURIComponent(ADMIN_EMAIL)}`, { token: good.token })).json();
+  check(who.ok && who.data.user.email === ADMIN_EMAIL && !("passwordHash" in who.data.user), "a user reads without their password hash");
+
+  const [{ last_used_at: lastUsed }] = await sql`select last_used_at from admin_api_keys where id = ${good.id}`;
+  check(lastUsed !== null, "the key's last use is recorded");
+
+  // The skill: with the key, or signed in as an admin; nobody else.
+  const skill = await fetch(`${API}/skill`, { headers: { authorization: `Bearer ${good.token}` } });
+  const skillText = await skill.text();
+  check(skill.status === 200 && skillText.includes("name: oobee-admin"), "the skill downloads with a key", `-> ${skill.status}`);
+  check((await fetch(`${API}/skill`, { redirect: "manual" })).status === 404, "and not anonymously");
+
+  // Demoting an admin revokes their keys, so being made admin again doesn't bring them back.
+  const [second] = await sql`
+    insert into users (email, password_hash, role, username)
+    values ('verify-api-admin@example.com', 'x', 'admin', 't_' || substr(md5(random()::text), 1, 12)) returning id`;
+  await ensureTwoFactor(sql, second.id);
+  const theirs = await makeKey(second.id);
+  check((await call("", { token: theirs.token })).status === 200, "another admin's key works");
+  const demote = await call("/users.set_role", { token: good.token, method: "POST", body: { userId: second.id, role: "user" } });
+  const [k] = await sql`select revoked_at from admin_api_keys where id = ${theirs.id}`;
+  check(demote.status === 200 && k.revoked_at !== null, "demoting them revokes it", `-> ${demote.status}`);
+  await sql`update users set role = 'admin' where id = ${second.id}`;
+  check((await call("", { token: theirs.token })).status === 401, "and re-promoting doesn't bring it back");
+  await sql`delete from users where id = ${second.id}`;
+
+  await sql`delete from audit_log where api_key_id = any(${made}::uuid[])`;
+  await sql`delete from admin_api_keys where id = any(${made}::uuid[])`;
+}
+
+/* ------------------------------------------------------------ 10. two-factor */
+
+// Admin powers are the admin role *and* two-factor on, checked in getAuth —
+// so everything that asks isAdmin (pages, actions, the API) holds the line.
+// The sign-in itself, through the browser, is in e2e.mjs.
+
+console.log("\nTwo-factor");
+
+{
+  // The codes: RFC 6238's own test vectors (SHA-1, the 20-byte ASCII seed).
+  const rfcSecret = base32Encode(Buffer.from("12345678901234567890"));
+  const vectors = [[59, "287082"], [1111111109, "081804"], [1234567890, "005924"], [2000000000, "279037"]];
+  check(vectors.every(([t, want]) => codeAt(rfcSecret, Math.floor(t / 30)) === want), "codes match RFC 6238's test vectors");
+  const now = Date.now();
+  check(
+    matchStep(FIXTURE_TOTP_SECRET, codeAt(FIXTURE_TOTP_SECRET, stepAt(now) - 1), now) !== null &&
+      matchStep(FIXTURE_TOTP_SECRET, codeAt(FIXTURE_TOTP_SECRET, stepAt(now) - 2), now) === null,
+    "a code is good for a step either side of now, no more",
+  );
+
+  const email = "verify-2fa-admin@example.com";
+  const [acct] = await sql`
+    insert into users (email, password_hash, role, username)
+    values (${email}, 'x', 'admin', 't_' || substr(md5(random()::text), 1, 12)) returning id`;
+  const keyToken = `oob_admin_${randomBytes(32).toString("base64url")}`;
+  await sql`insert into admin_api_keys (user_id, name, token_hash, hint)
+    values (${acct.id}, 'verify', ${createHash("sha256").update(keyToken).digest("hex")}, ${keyToken.slice(0, 14)})`;
+  const viaKey = () => fetch(`${APP_URL}/api/admin/v1`, { headers: { authorization: `Bearer ${keyToken}` } });
+
+  // Without two-factor, an admin is sent to set it up — not into the console, and not a 404.
+  const bare = await sessionFor(email);
+  const cookie = { cookie: `oobee_session=${bare.token}` };
+  for (const route of ["/admin", "/admin/api-keys"]) {
+    const res = await fetch(`${APP_URL}${route}`, { headers: cookie, redirect: "manual" });
+    const to = res.headers.get("location") ?? "";
+    check(res.status >= 300 && res.status < 400 && to.includes("/settings/two-factor"), `an admin without it is sent from ${route} to set it up`, `-> ${res.status} ${to}`);
+  }
+  const setup = await fetch(`${APP_URL}/settings/two-factor?next=/admin`, { headers: cookie });
+  check(setup.status === 200 && (await setup.text()).includes("Admins need two-factor"), "and the setup page says why");
+  check((await viaKey()).status === 401, "and their API key is refused");
+  await bare.cleanup();
+
+  // On: a session that never passed it is no session at all, whatever made it.
+  await ensureTwoFactor(sql, acct.id);
+  const half = randomBytes(32).toString("base64url");
+  await sql`insert into sessions (user_id, token_hash, expires_at)
+    values (${acct.id}, ${createHash("sha256").update(half).digest("hex")}, ${new Date(Date.now() + 3600_000)})`;
+  const halfRes = await fetch(`${APP_URL}/admin`, { headers: { cookie: `oobee_session=${half}` }, redirect: "manual" });
+  check(halfRes.status === 404, "with it on, a session that skipped the code isn't signed in", `-> ${halfRes.status}`);
+  const full = await sessionFor(email);
+  const fullRes = await fetch(`${APP_URL}/admin`, { headers: { cookie: `oobee_session=${full.token}` }, redirect: "manual" });
+  check(fullRes.status === 200, "one that passed it opens the console", `-> ${fullRes.status}`);
+  check((await viaKey()).status === 200, "and the API key works again");
+  await full.cleanup();
+
+  // The code step of sign-in only exists while a sign-in is waiting on it.
+  const lone = await fetch(`${APP_URL}/login/two-factor`, { redirect: "manual" });
+  check(lone.status >= 300 && lone.status < 400 && (lone.headers.get("location") ?? "").endsWith("/login"), "the code page without a sign-in in progress is back to /login", `-> ${lone.status}`);
+
+  await sql`delete from users where id = ${acct.id}`;
+}
+
 /* ---------------------------------------------------------------- teardown */
 
 // The fixture slate is removed whether the run passed or failed — leaving a
 // board of invented picks behind is exactly what dropping the seed avoided.
 await dropSlate(sql, today);
 await dropTester(sql, TESTER_EMAIL);
+await undoAdminTwoFactor();
 
 // One follow was left pointing at a fixture pick on purpose, and it is checked
 // after the slate is gone rather than before: ON DELETE CASCADE is the whole
