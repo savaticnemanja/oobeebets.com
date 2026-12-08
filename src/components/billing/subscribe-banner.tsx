@@ -32,7 +32,7 @@ export function SubscribeBanner({
         {paymentFailed
           ? "Your last payment didn't go through, so the open picks are locked. They open again the moment it's paid."
           : `Every game bet, player prop and parlay, before kick-off. ${
-              trial ? `${PLAN.trialDays} days free, then ${PLAN_PRICE_LABEL}.` : `${PLAN_PRICE_LABEL}.`
+              trial ? `${PLAN.trialDays} days free, then ${PLAN_PRICE_LABEL} until you cancel.` : `${PLAN_PRICE_LABEL} until you cancel.`
             } Cancel anytime.`}{" "}
         Below: settled picks only.
       </p>

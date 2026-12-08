@@ -126,6 +126,7 @@ function LegalNote({ className }: { className?: string }) {
         <Link href="/about" className="hover:underline">About</Link>
         <Link href="/legal/terms" className="hover:underline">Terms</Link>
         <Link href="/legal/privacy" className="hover:underline">Privacy</Link>
+        <Link href="/legal/responsible-gambling" className="hover:underline">Responsible gambling</Link>
         <span>© {new Date().getFullYear()} {SITE.name}</span>
       </p>
     </footer>

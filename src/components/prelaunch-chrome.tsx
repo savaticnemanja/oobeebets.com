@@ -45,6 +45,9 @@ export function PrelaunchChrome({ children }: { children: React.ReactNode }) {
             <Link href="/legal/terms" className="text-fg-muted hover:text-fg">
               Terms
             </Link>
+            <Link href="/legal/responsible-gambling" className="text-fg-muted hover:text-fg">
+              Responsible gambling
+            </Link>
             <Link href="/unsubscribe" className="text-fg-muted hover:text-fg">
               Unsubscribe
             </Link>

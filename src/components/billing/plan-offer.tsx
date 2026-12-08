@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Check } from "lucide-react";
 import { SubscribeButton } from "@/components/billing/subscribe-button";
 import { DocSection } from "@/components/doc-page";
@@ -28,8 +29,8 @@ export function PlanOffer({
         </div>
         <p className="mt-1 text-[0.9375rem] text-fg-muted">
           {trial
-            ? `${PLAN.trialDays} days free, then ${PLAN_PRICE_LABEL}. Cancel anytime — cancel during the trial and you're never charged.`
-            : `${PLAN_PRICE_LABEL}, starting today. Cancel anytime.`}
+            ? `${PLAN.trialDays} days free, then ${PLAN_PRICE_LABEL}, renewing automatically until you cancel. Cancel anytime — cancel during the trial and you're never charged.`
+            : `${PLAN_PRICE_LABEL}, starting today and renewing automatically until you cancel. Cancel anytime.`}
         </p>
         <ul className="mt-3 space-y-1.5 text-[0.9375rem]">
           {PLAN.features.map((f) => (
@@ -53,7 +54,11 @@ export function BillingNote({ testMode }: { testMode: boolean }) {
   return (
     <DocSection>
       <p className="text-sm">
-        Payments are handled by Stripe; oobee never sees your card.
+        Payments are handled by Stripe; oobee never sees your card. Subscribing means you accept the{" "}
+        <Link href="/legal/terms#subscription" className="text-brand hover:underline">
+          Terms
+        </Link>
+        .
         {testMode && (
           <>
             {" "}

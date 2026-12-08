@@ -74,5 +74,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE.url}/about`, lastModified: built, changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE.url}/legal/terms`, lastModified: built, changeFrequency: "yearly", priority: 0.2 },
     { url: `${SITE.url}/legal/privacy`, lastModified: built, changeFrequency: "yearly", priority: 0.2 },
+    { url: `${SITE.url}/legal/responsible-gambling`, lastModified: built, changeFrequency: "yearly", priority: 0.2 },
   ];
 }

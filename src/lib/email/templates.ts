@@ -1,5 +1,6 @@
 import { SITE } from "@/lib/site";
 import { formatDate } from "@/lib/i18n/format";
+import { emailLegalLine } from "@/lib/legal";
 
 /**
  * The app is designed in the dark, but inbox chrome (Gmail's app, Outlook's
@@ -28,6 +29,16 @@ function esc(s: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+/**
+ * The operator and its postal address, under every email once lib/legal.ts
+ * has them — CAN-SPAM asks for a postal address in anything promotional, and
+ * putting it on all mail means no template can forget it.
+ */
+function legalText(): string[] {
+  const line = emailLegalLine();
+  return line ? ["", line] : [];
 }
 
 export interface Email {
@@ -95,7 +106,14 @@ ${cardHtml}
               </p>
               <p style="margin:12px 0 0;font-family:${FONT};font-size:12px;line-height:1.6;color:${c.fgSubtle};">
                 &copy; ${new Date().getFullYear()} ${esc(SITE.name)}
-              </p>
+              </p>${
+                emailLegalLine()
+                  ? `
+              <p style="margin:4px 0 0;font-family:${FONT};font-size:12px;line-height:1.6;color:${c.fgSubtle};">
+                ${esc(emailLegalLine()!)}
+              </p>`
+                  : ""
+              }
             </td>
           </tr>
 
@@ -163,6 +181,7 @@ export function inviteEmail({
     "",
     "If you weren't expecting this, you can ignore it — the link only works",
     "once and nothing happens until it's used.",
+    ...legalText(),
   ].join("\n");
 
   return {
@@ -217,6 +236,7 @@ export function passwordResetEmail({ resetUrl, minutes }: { resetUrl: string; mi
     "",
     "If you didn't ask for this, you can ignore it — your password stays as it",
     "is, and the link stops working on its own.",
+    ...legalText(),
   ].join("\n");
 
   return { subject: "Reset your oobee bets password", html, text };
@@ -283,6 +303,7 @@ ${bodyHtml}`,
     blocks.join("\n\n"),
     "",
     `You're receiving this because you have an account on ${SITE.name}.`,
+    ...legalText(),
   ].join("\n");
 
   return { subject: heading, html, text };
@@ -364,6 +385,7 @@ function actionEmail({
     ...(linkNote ? ["", linkNote] : []),
     "",
     footerNote,
+    ...legalText(),
   ].join("\n");
 
   return { subject, html, text };
@@ -478,7 +500,7 @@ export function welcomeEmail({ name, homeUrl, accountUrl }: { name: string; home
       "Your account is ready. Every game day we put out our game bets and player props, each with its price, its stake and the reasoning behind it — logged before kick-off and graded against the final score after.",
       "Mark the ones you take and your profile keeps your own record alongside ours.",
       { text: "Add a profile picture and a bio from", link: { label: "Edit profile", url: accountUrl } },
-      "Please bet responsibly. If gambling stops being fun, call or text 1-800-GAMBLER.",
+      "Please bet responsibly. If gambling stops being fun, call or text 1-800-MY-RESET (1-800-697-3738).",
     ],
     cta: { label: "See the board", url: homeUrl },
     footerNote: `You're getting this because you just created an account on ${SITE.name}.`,

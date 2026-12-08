@@ -30,6 +30,7 @@ export function SiteFooter() {
                 <li><Link href="/about" className="text-fg-muted hover:text-fg">About us</Link></li>
                 <li><Link href="/legal/terms" className="text-fg-muted hover:text-fg">Terms</Link></li>
                 <li><Link href="/legal/privacy" className="text-fg-muted hover:text-fg">Privacy</Link></li>
+                <li><Link href="/legal/responsible-gambling" className="text-fg-muted hover:text-fg">Responsible gambling</Link></li>
               </ul>
             </div>
           </nav>

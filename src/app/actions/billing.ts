@@ -11,7 +11,7 @@ import { openSubscriptions, viewerAccess } from "@/lib/billing/access";
 import { BillingError, billingEnabled, stripe } from "@/lib/billing/stripe";
 import { syncSubscription } from "@/lib/billing/sync";
 import { appUrl } from "@/lib/site";
-import { PLAN } from "@/lib/plan";
+import { PLAN, PLAN_PRICE_LABEL } from "@/lib/plan";
 import type { ActionState } from "@/lib/validation";
 
 /** Tags this flow's sessions in the Dashboard, to compare it with any later one. */
@@ -90,8 +90,8 @@ export async function startCheckoutAction(from: CheckoutFrom): Promise<ActionSta
         custom_text: {
           submit: {
             message: trial
-              ? `Nothing is charged today. Cancel anytime in Settings — cancel before the ${PLAN.trialDays} days are up and you're never charged.`
-              : "Cancel anytime in Settings; you keep access to the end of the period you've paid for.",
+              ? `Nothing is charged today. When the ${PLAN.trialDays}-day trial ends you're charged ${PLAN_PRICE_LABEL}, renewing automatically until you cancel. Cancel anytime in Settings — cancel before the trial ends and you're never charged.`
+              : `You're charged ${PLAN_PRICE_LABEL}, renewing automatically until you cancel. Cancel anytime in Settings; you keep access to the end of the period you've paid for.`,
           },
         },
         allow_promotion_codes: true,
