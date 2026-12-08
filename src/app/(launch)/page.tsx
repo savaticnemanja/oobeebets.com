@@ -269,7 +269,7 @@ export default async function PrelaunchPage() {
           </Reveal>
 
           <div>
-            {/* The problem first: without it, "settled in public" is a
+            {/* The problem first: without it, a public record is a
                 promise about nothing. */}
             <Reveal>
               <p className="max-w-[22ch] text-balance text-3xl font-semibold leading-[1.1] tracking-[-0.03em] text-fg sm:text-5xl">
@@ -351,7 +351,7 @@ export default async function PrelaunchPage() {
               Be first <span className="text-brand">through the door.</span>
             </h2>
             <p className="mt-6 max-w-xl text-pretty text-base leading-relaxed text-fg-muted sm:text-lg">
-              Every pick, settled in public. Leave your email and you&rsquo;ll hear the day oobee
+              A public forum, catered to you. Leave your email and you&rsquo;ll hear the day oobee
               bets opens.
             </p>
             {/* The page's one form: the hero's button, the Sign up tab and the

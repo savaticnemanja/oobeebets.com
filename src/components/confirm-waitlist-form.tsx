@@ -162,7 +162,7 @@ function ShareButton() {
     const url = `${window.location.origin}/`;
     if (canShare) {
       try {
-        await navigator.share({ title: "oobee bets", text: "Every pick, settled in public. oobee bets is launching soon.", url });
+        await navigator.share({ title: "oobee bets", text: "A public forum, catered to you. oobee bets is launching soon.", url });
       } catch {
         // Dismissed the sheet: nothing to do.
       }
