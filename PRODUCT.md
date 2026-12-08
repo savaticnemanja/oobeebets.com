@@ -33,7 +33,7 @@ The picks come from the SSA framework, a novel framework the team built to handl
 ## Brand Commitments
 
 - Name is always written in lowercase: "oobee bets" (the domain is oobeebets.com).
-- Headline "Every pick we make, settled in public.", in white with the second clause in brand cyan (#22d3ee). The owner likes it as it is.
+- Headline "A public forum, catered to you.", with "A public forum," in white and "catered to you." in brand cyan (#22d3ee). The owner chose it to replace "Every pick we make, settled in public."
 - Dark (black) site with cyan as the single brand accent.
 
 ## Evidence on Hand

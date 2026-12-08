@@ -224,10 +224,10 @@ export default async function PrelaunchPage() {
               className="animate-rise mt-6 text-balance text-[2.75rem] font-semibold leading-[1.02] tracking-[-0.035em] sm:text-7xl lg:text-6xl xl:text-[4.25rem]"
               style={{ animationDelay: "60ms" }}
             >
-              Every pick we make,{" "}
+              A public forum,{" "}
               {/* Its own line at every width, so a wrap never strands half the
                   white clause beside the cyan one. */}
-              <span className="block text-brand">settled in public.</span>
+              <span className="block text-brand">catered to you.</span>
             </h1>
 
             <p
