@@ -1539,3 +1539,21 @@ export type InviteStatus = (typeof inviteStatusEnum.enumValues)[number];
 export type FeedbackKind = (typeof feedbackKindEnum.enumValues)[number];
 export type NotificationKind = (typeof notificationKindEnum.enumValues)[number];
 export type ReportReason = (typeof reportReasonEnum.enumValues)[number];
+
+/* ---------------------------------------------------------- provider keys */
+
+/**
+ * The data providers' API keys, as set from /admin/data-feeds. One row per
+ * provider ("odds": The Odds API, "stats": BALLDONTLIE); a row here wins over
+ * the server's .env (ODDS_API_KEY / STATS_API_KEY), and deleting it falls back
+ * to that. The key is encrypted (AES-256-GCM, lib/provider-keys.ts), so a
+ * database dump or backup doesn't carry it in the clear; `hint` is its last
+ * four characters, for telling keys apart.
+ */
+export const providerKeys = pgTable("provider_keys", {
+  provider: text("provider").primaryKey(),
+  ciphertext: text("ciphertext").notNull(),
+  hint: text("hint").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+});

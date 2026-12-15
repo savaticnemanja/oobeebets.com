@@ -36,7 +36,7 @@ const NFL_PROPS = LEAGUE_CONFIG.NFL.propMarkets;
  * each player it has to look up costs a stats-feed request.
  */
 export async function autoSettleProps(): Promise<number> {
-  if (!statsConfigured()) return 0;
+  if (!(await statsConfigured())) return 0;
   if (!(await claim("grade:props:NFL", 10))) return 0;
 
   const due = await db

@@ -1,4 +1,5 @@
 import "server-only";
+import { getProviderKey } from "@/lib/provider-keys";
 import type { SeasonType, StatLeague } from "./catalog";
 import {
   mlbGame,
@@ -27,7 +28,9 @@ import {
  * Each league gets its own pace, below its tier's limit — STATS_RPM for the
  * GOAT leagues, STATS_RPM_NFL for the NFL.
  *
- * Unconfigured (no STATS_API_KEY) nothing here is called; see statsConfigured.
+ * The key is the one set in /admin/data-feeds, else STATS_API_KEY
+ * (lib/provider-keys.ts). Unconfigured (neither) nothing here is called; see
+ * statsConfigured.
  */
 
 /** Overridable so a test run can point at a local stand-in for the provider. */
@@ -36,8 +39,8 @@ const BASE = () => process.env.STATS_API_BASE || "https://api.balldontlie.io";
 /** Each league's path prefix. The NBA was the original API and sits at the root. */
 const PREFIX: Record<StatLeague, string> = { NBA: "/v1", NFL: "/nfl/v1", MLB: "/mlb/v1", NHL: "/nhl/v1" };
 
-export function statsConfigured(): boolean {
-  return Boolean(process.env.STATS_API_KEY);
+export async function statsConfigured(): Promise<boolean> {
+  return Boolean(await getProviderKey("stats"));
 }
 
 function rpm(league: StatLeague): number {
@@ -88,7 +91,7 @@ async function call(league: StatLeague, path: string, params: Params = {}): Prom
   for (let attempt = 0; ; attempt++) {
     await pace(league);
     const res = await fetch(target, {
-      headers: { Authorization: process.env.STATS_API_KEY ?? "" },
+      headers: { Authorization: (await getProviderKey("stats")) ?? "" },
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     });
