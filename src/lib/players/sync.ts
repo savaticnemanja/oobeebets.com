@@ -56,7 +56,7 @@ export function statPlayerId(league: StatLeague, providerId: string): string {
  * couple of minutes).
  */
 export async function ensureSeason(league: StatLeague, season: number, type: SeasonType): Promise<number | null> {
-  if (!statsConfigured()) return null;
+  if (!(await statsConfigured())) return null;
   const ttl = seasonTtl(league, season, type);
   if (ttl === null) return null;
   const key = `stats:${league}:${season}:${type}`;
@@ -148,7 +148,7 @@ async function storeSeason(league: StatLeague, season: number, type: SeasonType,
  * needs a game that finished an hour ago.
  */
 export async function ensureGameLog(playerId: string, season: number, maxAgeMin?: number): Promise<void> {
-  if (!statsConfigured()) return;
+  if (!(await statsConfigured())) return;
   const [player] = await db
     .select({ league: statPlayers.league, providerId: statPlayers.providerId })
     .from(statPlayers)

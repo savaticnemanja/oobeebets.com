@@ -48,7 +48,7 @@ export default async function PlayerPage({
   params: Promise<Params>;
   searchParams: Promise<Search>;
 }) {
-  const [auth, { league: leagueKey, id }, search] = await Promise.all([getAuth(), params, searchParams]);
+  const [auth, { league: leagueKey, id }, search, statsOn] = await Promise.all([getAuth(), params, searchParams, statsConfigured()]);
   const league = leagueFromKey(leagueKey);
   if (!league) notFound();
   const playerId = `${league.key}:${id}`;
@@ -191,7 +191,7 @@ export default async function PlayerPage({
             />
           ) : (
             <Empty>
-              {statsConfigured() ? "Recent games are on their way — check back in a moment." : "No games on file."}
+              {statsOn ? "Recent games are on their way — check back in a moment." : "No games on file."}
             </Empty>
           )}
         </Section>

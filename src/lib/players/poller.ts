@@ -31,7 +31,9 @@ const KEY = Symbol.for("oobee.statsPoller");
 type WithPoller = typeof globalThis & { [KEY]?: NodeJS.Timeout };
 
 async function tick(state: { running: boolean }) {
-  if (state.running) return;
+  // Checked each pass, not once at boot: a key set later in /admin/data-feeds
+  // starts the polling without a restart.
+  if (state.running || !(await statsConfigured())) return;
   state.running = true;
   try {
     await Promise.all(
@@ -55,7 +57,7 @@ async function tick(state: { running: boolean }) {
 
 export function startStatsPoller(): void {
   const minutes = POLL_MINUTES();
-  if (minutes === 0 || !statsConfigured()) return;
+  if (minutes === 0) return;
   // Dev re-runs instrumentation on reload; one timer per process is enough.
   const g = globalThis as WithPoller;
   if (g[KEY]) return;

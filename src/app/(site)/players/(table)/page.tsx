@@ -43,7 +43,7 @@ const FILTERS = SPORT_FILTERS.filter((f) => LEAGUES.some((l) => l.key === f.key)
  * (lib/players/sync.ts); nothing here waits on the provider.
  */
 export default async function PlayersPage({ searchParams }: { searchParams: Promise<PlayersParams> }) {
-  const [auth, params] = await Promise.all([getAuth(), searchParams]);
+  const [auth, params, statsOn] = await Promise.all([getAuth(), searchParams, statsConfigured()]);
   if (!auth) redirect("/login?next=/players");
 
   const seasons = await getSeasons(leagueFromParam(params.sport).league);
@@ -187,7 +187,7 @@ export default async function PlayersPage({ searchParams }: { searchParams: Prom
       ) : (
         <Empty>
           {seasons.length === 0 ? (
-            statsConfigured() ? (
+            statsOn ? (
               <>The first {view.league.label} numbers are on their way — they arrive a few minutes after the feed is switched on.</>
             ) : (
               <>Player stats aren&apos;t switched on yet.</>

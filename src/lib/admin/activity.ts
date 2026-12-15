@@ -30,7 +30,7 @@ const PATTERNS: Record<ActivityType, string[]> = {
   board: ["slate.%", "pick.created", "pick.deleted", "picks.reordered", "pick.featured", "pick.unfeatured", "parlay.%"],
   results: ["pick.settled.%", "pick.unsettled", "selection.%"],
   people: ["user.%", "billing.%"],
-  access: ["invite.%", "waitlist.%", "api_key.%"],
+  access: ["invite.%", "waitlist.%", "api_key.%", "provider_key.%"],
   inbox: ["report.%", "post.removed", "feedback.%"],
   messages: ["announcement.%"],
 };
@@ -371,6 +371,16 @@ async function describe(rows: Row[]): Promise<ActivityItem[]> {
       text = `Revoked the API key “${str(meta.name) ?? "unnamed"}”${whose}`;
       detail = str(meta.hint) ? `${meta.hint}…` : null;
       href = "/admin/api-keys";
+      tone = "miss";
+    } else if (a === "provider_key.set") {
+      text = `Set the ${str(meta.label) ?? "data feed"} API key`;
+      detail = str(meta.hint) ? `…${meta.hint}` : null;
+      href = "/admin/data-feeds";
+      tone = "brand";
+    } else if (a === "provider_key.removed") {
+      text = `Removed the saved ${str(meta.label) ?? "data feed"} API key`;
+      detail = meta.fallback === "env" ? "back to the .env key" : "the feed is off";
+      href = "/admin/data-feeds";
       tone = "miss";
     } else if (a === "announcement.failed") {
       text = `Couldn't send “${str(meta.heading) ?? "an announcement"}”`;

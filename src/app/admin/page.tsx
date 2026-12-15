@@ -70,7 +70,7 @@ export default async function AdminOverviewPage() {
   // builder opens too. On a day without games that's the next game day.
   const day = (await nextGameDay(now)) ?? today;
 
-  const [pulse, record, recordDays, slate, queues, legs, top, newest, feeds, activity] = await Promise.all([
+  const [pulse, record, recordDays, slate, queues, legs, top, newest, feeds, activity, oddsOn, statsOn] = await Promise.all([
     getPulse(today, 30),
     getTrackRecord(),
     getRecordByDay(12),
@@ -81,6 +81,8 @@ export default async function AdminOverviewPage() {
     getNewestAccounts(5),
     getFeedHealth(),
     getActivity({ limit: 10 }),
+    feedConfigured(),
+    statsConfigured(),
   ]);
 
   const slateTotal = pickCategories.reduce((n, c) => n + slate.counts[c], 0) + slate.parlays;
@@ -161,8 +163,8 @@ export default async function AdminOverviewPage() {
       cta: "Invite",
     });
   }
-  if (!feedConfigured()) {
-    tasks.push({ key: "feed", icon: RadioTower, title: "The odds feed is off", detail: "Set ODDS_API_KEY in the server's .env", href: "/admin/slate", cta: "Details", urgent: true });
+  if (!oddsOn) {
+    tasks.push({ key: "feed", icon: RadioTower, title: "The odds feed is off", detail: "Add The Odds API key", href: "/admin/data-feeds", cta: "Add key", urgent: true });
   } else if (feeds.odds.error) {
     tasks.push({ key: "feed", icon: RadioTower, title: "The odds feed's last refresh failed", detail: feeds.odds.error, href: "/admin/slate", cta: "Details", urgent: true });
   } else if (feeds.odds.credits !== null && feeds.odds.credits < 100) {
@@ -462,17 +464,17 @@ export default async function AdminOverviewPage() {
             </ul>
           </Panel>
 
-          <Panel id="feeds" title="Data feeds">
+          <Panel id="feeds" title="Data feeds" action={<PanelLink href="/admin/data-feeds">API keys</PanelLink>}>
             <dl className="space-y-3 text-sm">
               <FeedRow
                 name="Odds"
-                on={feedConfigured()}
+                on={oddsOn}
                 last={feeds.odds.last}
                 error={feeds.odds.error}
                 extra={feeds.odds.credits !== null ? `${feeds.odds.credits.toLocaleString("en-US")} credits left` : null}
               />
-              <FeedRow name="Scores" on={feedConfigured()} last={feeds.odds.scores} error={null} />
-              <FeedRow name="Player stats" on={statsConfigured()} last={feeds.stats.last} error={feeds.stats.error} />
+              <FeedRow name="Scores" on={oddsOn} last={feeds.odds.scores} error={null} />
+              <FeedRow name="Player stats" on={statsOn} last={feeds.stats.last} error={feeds.stats.error} />
             </dl>
           </Panel>
         </div>

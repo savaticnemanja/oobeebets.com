@@ -199,7 +199,11 @@ export function FeedNotice({ feed }: { feed: FeedStatus }) {
   if (!feed.configured) {
     return (
       <p className="mb-3 rounded-lg border border-pending/30 bg-pending-dim px-3 py-2 text-xs text-pending">
-        The odds feed is off — set ODDS_API_KEY in the server&apos;s .env to load games.
+        The odds feed is off —{" "}
+        <a href="/admin/data-feeds" className="underline underline-offset-2">
+          add The Odds API key
+        </a>{" "}
+        to load games.
       </p>
     );
   }

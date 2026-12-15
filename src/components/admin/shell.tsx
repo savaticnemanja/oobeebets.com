@@ -18,6 +18,7 @@ import {
   Megaphone,
   Menu,
   MessageSquareText,
+  RadioTower,
   TicketCheck,
   Users,
   X,
@@ -89,7 +90,10 @@ const NAV: { label?: string; items: NavItem[] }[] = [
   },
   {
     label: "Automation",
-    items: [{ href: "/admin/api-keys", label: "API keys", icon: KeyRound }],
+    items: [
+      { href: "/admin/api-keys", label: "API keys", icon: KeyRound },
+      { href: "/admin/data-feeds", label: "Data feeds", icon: RadioTower },
+    ],
   },
 ];
 

@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { games, lines, oddsSync, picks, selections } from "@/db/schema";
 import { addDays, zonedTimeToUtc } from "@/lib/slate-date";
 import { claim, release } from "@/lib/sync-claim";
+import { getProviderKey } from "@/lib/provider-keys";
 import { FEED_LEAGUES, GAME_MARKETS, LEAGUE_CONFIG, SCORES_SPORT_KEYS, type FeedLeague } from "./markets";
 
 /**
@@ -17,7 +18,8 @@ import { FEED_LEAGUES, GAME_MARKETS, LEAGUE_CONFIG, SCORES_SPORT_KEYS, type Feed
  * fetching (see claim()), so a burst of visitors costs the provider one call,
  * not one each.
  *
- * Unconfigured (no ODDS_API_KEY) every ensure*() is a no-op and the pickers
+ * The key is the one set in /admin/data-feeds, else ODDS_API_KEY
+ * (lib/provider-keys.ts). Unconfigured (neither) every ensure*() is a no-op and the pickers
  * say the feed is off; nothing throws.
  */
 
@@ -62,8 +64,8 @@ function bookmakers(): string {
   return process.env.ODDS_BOOKMAKERS || "draftkings,fanduel,betmgm,williamhill_us";
 }
 
-export function feedConfigured(): boolean {
-  return Boolean(process.env.ODDS_API_KEY);
+export async function feedConfigured(): Promise<boolean> {
+  return Boolean(await getProviderKey("odds"));
 }
 
 /* ---------------------------------------------------------------- client */
@@ -72,7 +74,7 @@ class FeedError extends Error {}
 
 async function call<T>(path: string, params: Record<string, string>): Promise<T> {
   const url = new URL(`${BASE()}${path}`);
-  url.searchParams.set("apiKey", process.env.ODDS_API_KEY ?? "");
+  url.searchParams.set("apiKey", (await getProviderKey("odds")) ?? "");
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 
   const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
@@ -238,7 +240,7 @@ function isoSeconds(d: Date): string {
 
 /** Games and their game lines (moneyline, spread, total) for one slate day. */
 export async function ensureSlateOdds(date: string): Promise<void> {
-  if (!feedConfigured()) return;
+  if (!(await feedConfigured())) return;
   const { from, to } = slateBounds(date);
   // A day that is entirely over has nothing left to bet on.
   if (to.getTime() < Date.now()) return;
@@ -273,7 +275,7 @@ export async function ensureSlateOdds(date: string): Promise<void> {
  * (the provider charges per market, not per game), on its own TTL.
  */
 export async function ensureUpcomingOdds(days: number): Promise<void> {
-  if (!feedConfigured()) return;
+  if (!(await feedConfigured())) return;
   const from = new Date();
   const to = new Date(from.getTime() + days * 24 * 3600_000);
   await Promise.all(
@@ -302,7 +304,7 @@ export async function ensureUpcomingOdds(days: number): Promise<void> {
 
 /** Player props for one game — fetched only when somebody opens its props. */
 export async function ensureGameProps(gameId: string): Promise<void> {
-  if (!feedConfigured()) return;
+  if (!(await feedConfigured())) return;
   const [game] = await db.select().from(games).where(eq(games.id, gameId)).limit(1);
   if (!game || game.commenceTime.getTime() <= Date.now()) return;
   const league = game.league as FeedLeague;
@@ -340,7 +342,7 @@ export async function ensureGameProps(gameId: string): Promise<void> {
  * many bets that settled.
  */
 export async function ensureScores(): Promise<number> {
-  if (feedConfigured()) {
+  if (await feedConfigured()) {
     const waiting = await db
       .select({
         league: games.league,
@@ -432,7 +434,7 @@ export async function getFeedStatus(): Promise<FeedStatus> {
     .filter((r) => r.lastError)
     .sort((a, b) => b.syncedAt.getTime() - a.syncedAt.getTime())[0];
   return {
-    configured: feedConfigured(),
+    configured: await feedConfigured(),
     creditsRemaining: quota?.creditsRemaining ?? null,
     lastError: failed?.lastError ?? null,
   };
