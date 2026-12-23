@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { addSheetPicksAction, fetchSheetResultsAction, loadSheetOddsAction, type SheetAdd } from "@/app/actions/sheets";
@@ -14,7 +15,7 @@ import { addDays } from "@/lib/slate-date";
 import { cn } from "@/lib/utils";
 
 /** The title, the two ways in, and every night he has posted as one strip to pick from. */
-export function SheetsHeader({ nights, night, today, demo }: { nights: Night[]; /** Null on the track record. */ night: string | null; today: string; demo: boolean }) {
+export function SheetsHeader({ nights, night, from, today, demo }: { nights: Night[]; /** Null on the track record. */ night: string | null; /** The first night shown, before `night` over a range. */ from: string | null; today: string; demo: boolean }) {
   const tab = "rounded-md px-3 py-1.5 text-xs font-medium transition-colors";
   return (
     <header>
@@ -33,7 +34,8 @@ export function SheetsHeader({ nights, night, today, demo }: { nights: Night[]; 
           <SheetImport />
         </div>
       </div>
-      {nights.length > 0 && <NightStrip nights={nights} current={night} today={today} />}
+      {nights.length > 0 && <NightStrip nights={nights} current={night} from={from ?? night} today={today} />}
+      {nights.length > 0 && night && <RangePicker key={`${from ?? night}:${night}`} nights={nights} from={from ?? night} to={night} today={today} />}
     </header>
   );
 }
@@ -47,7 +49,8 @@ const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "O
  * he sends is seen at a glance. Under a night with results, a tick says whether
  * his lines made money.
  */
-function NightStrip({ nights, current, today }: { nights: Night[]; current: string | null; today: string }) {
+function NightStrip({ nights, current, from, today }: { nights: Night[]; current: string | null; from: string | null; today: string }) {
+  const router = useRouter();
   const last = [nights[nights.length - 1].night, today].sort().pop()!;
   // Open on the latest stretch, or the one around an older night.
   const [end, setEnd] = React.useState(() => (current && current <= addDays(last, -SPAN) ? addDays(current, Math.floor(SPAN / 2)) : last));
@@ -79,7 +82,7 @@ function NightStrip({ nights, current, today }: { nights: Night[]; current: stri
         <ol className="flex min-w-[56rem]">
           {days.map((d, i) => {
             const n = by.get(d);
-            const on = d === current;
+            const on = current !== null && from !== null && d >= from && d <= current;
             const day = Number(d.slice(8));
             const bets = n ? n.nba + n.nfl : 0;
             return (
@@ -87,6 +90,13 @@ function NightStrip({ nights, current, today }: { nights: Night[]; current: stri
                 {n ? (
                   <Link
                     href={`/admin/sheets?night=${d}`}
+                    // Shift-click stretches what's shown out to this night.
+                    onClick={(e) => {
+                      if (!e.shiftKey || !current) return;
+                      e.preventDefault();
+                      const ends = [d, from ?? current, current].sort();
+                      router.push(`/admin/sheets?from=${ends[0]}&to=${ends[2]}`);
+                    }}
                     aria-current={on ? "page" : undefined}
                     aria-label={`${formatSlateDate(d)}, ${bets} bets on ${n.games} games`}
                     title={`${formatSlateDate(d)}: ${bets} bets on ${n.games} games${n.won + n.lost ? `, went ${n.won}–${n.lost}, ${formatUnits(n.net)}` : ""}`}
@@ -115,6 +125,70 @@ function NightStrip({ nights, current, today }: { nights: Night[]; current: stri
       </div>
       {step(SPAN - 7, "Later nights", ChevronRight, newer)}
     </nav>
+  );
+}
+
+/** Ranges from the last night he posted for (or today, once that's past). */
+const PRESETS = [
+  { days: 1, label: "Last night" },
+  { days: 3, label: "3 days" },
+  { days: 7, label: "7 days" },
+  { days: 14, label: "14 days" },
+  { days: 30, label: "30 days" },
+] as const;
+
+/**
+ * Which nights to show, as two dates or a preset. One night is still a link of
+ * its own (?night=), so the strip and the old links keep working.
+ */
+function RangePicker({ nights, from, to, today }: { nights: Night[]; from: string; to: string; today: string }) {
+  const router = useRouter();
+  const first = nights[0].night;
+  const latest = nights[nights.length - 1].night;
+  const end = latest < today ? latest : today;
+  const [a, setA] = React.useState(from);
+  const [b, setB] = React.useState(to);
+  const href = (x: string, y: string) => (x === y ? `/admin/sheets?night=${x}` : `/admin/sheets?from=${x}&to=${y}`);
+  const go = (x: string, y: string) => {
+    if (!x || !y) return;
+    const [lo, hi] = [x, y].sort();
+    router.push(href(lo, hi));
+  };
+  const chip = (key: string, label: string, x: string, y: string) => {
+    const on = x === from && y === to;
+    return (
+      <Link key={key} href={href(x, y)} aria-current={on ? "true" : undefined} className={cn("flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs transition-colors", on ? "bg-fg font-semibold text-black" : "bg-surface-2 text-fg-muted hover:bg-surface-3 hover:text-fg")}>
+        {label}
+      </Link>
+    );
+  };
+  const input = "num h-8 rounded-md border border-border bg-black px-2 text-xs text-fg [color-scheme:dark]";
+  return (
+    <form
+      aria-label="Dates"
+      className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        go(a, b);
+      }}
+    >
+      <label className="flex items-center gap-1.5 text-xs text-fg-subtle">
+        From
+        <input type="date" value={a} min={first} max={latest} onChange={(e) => setA(e.target.value)} className={input} />
+      </label>
+      <label className="flex items-center gap-1.5 text-xs text-fg-subtle">
+        to
+        <input type="date" value={b} min={first} max={latest} onChange={(e) => setB(e.target.value)} className={input} />
+      </label>
+      <Button type="submit" size="sm" variant="outline" disabled={!a || !b || (a === from && b === to)}>
+        Show
+      </Button>
+      <div role="group" aria-label="Quick ranges" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        {PRESETS.map((p) => chip(String(p.days), p.label, [addDays(end, 1 - p.days), first].sort().pop()!, end))}
+        {chip("all", "All", [first, addDays(latest, -91)].sort().pop()!, latest)}
+      </div>
+      {from === to && <span className="text-xs text-fg-subtle max-lg:hidden">Shift-click a night above to make a range.</span>}
+    </form>
   );
 }
 

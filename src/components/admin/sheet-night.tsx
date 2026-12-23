@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Check, ListFilter, Loader2, TriangleAlert, X } from
 import { Inspector } from "@/components/admin/sheet-inspector";
 import { Lean, OddsButton, Stake, useAdd } from "@/components/admin/sheet-frame";
 import { EDGE, NUM, RESULT, TEXT, WASH, changeText, chanceAt, expectsText, isNum, isOverUnder, phrase, pointLabel, priceText, rangeTest, resultText, rungFor, sideOf, signed, tally, toAdd, work, type Bet, type NumKey, type SortKey } from "@/components/admin/sheet-model";
+import { GameSettle, RangeStats } from "@/components/admin/sheet-settle";
 import { ChanceTrack, FloorSlider } from "@/components/admin/sheet-track";
 import { useViewerZone } from "@/components/local-time";
 import { Button } from "@/components/ui/button";
@@ -33,10 +34,13 @@ const useWide = () => React.useSyncExternalStore(subscribeWide, () => window.mat
 const PAGE = 120;
 
 export function SheetNight({ data, today, feedOn }: { data: NightData; today: string; feedOn: boolean }) {
-  const { rows, night } = data;
+  const { rows } = data;
+  /** Several nights at once, rather than one. */
+  const range = data.from !== data.to;
   const playing = rows.some((r) => r.open);
   const [chosen, setChosen] = React.useState<Record<string, string>>({});
-  const [sort, setSort] = React.useState<{ key: SortKey; desc: boolean }>({ key: "strength", desc: true });
+  // Over several nights the list reads best a game at a time, in order.
+  const [sort, setSort] = React.useState<{ key: SortKey; desc: boolean }>(range ? { key: "game", desc: false } : { key: "strength", desc: true });
   const [filters, setFilters] = React.useState<Record<string, string>>({});
   const [kind, setKind] = React.useState<"all" | "game" | "prop">("all");
   const [game, setGame] = React.useState("");
@@ -104,6 +108,12 @@ export function SheetNight({ data, today, feedOn }: { data: NightData; today: st
     });
 
   const open = byId.get(openId ?? "") ?? null;
+  /** The game picked in the chips, whose settle panel shows when no bet is open. */
+  const gameBets = game.length > 3 ? bets.filter((b) => b.row.sheetId === game) : [];
+  const settleGame = (sheetId: string) => {
+    setOpenId(null);
+    setGame(sheetId);
+  };
   const choose = (b: Bet, lineId: string) => setChosen((c) => ({ ...c, [b.row.id]: lineId }));
   /** Right is likelier, as on the track. */
   const move = (b: Bet, by: number) => {
@@ -214,8 +224,9 @@ export function SheetNight({ data, today, feedOn }: { data: NightData; today: st
 
   return (
     <div>
+      <RangeStats rows={rows} from={data.from} to={data.to} />
       <Headline data={data} bets={bets} today={today} zone={zone} feedOn={feedOn} />
-      <Games rows={rows} zone={zone} value={game} onPick={(g) => setGame((was) => (was === g ? "" : g))} />
+      <Games rows={rows} zone={zone} range={range} value={game} onPick={(g) => setGame((was) => (was === g ? "" : g))} />
 
       <div className="mt-4 grid items-start gap-6 min-[90rem]:grid-cols-[minmax(0,1fr)_18rem]">
         <section aria-label="Bets" className="min-w-0">
@@ -287,7 +298,7 @@ export function SheetNight({ data, today, feedOn }: { data: NightData; today: st
           {!wide && playing && <div className="sticky top-[calc(3.5rem+1px)] z-20 -mx-4 border-b border-border bg-black px-4 pt-1 text-xs text-fg-subtle sm:-mx-6 sm:px-6">{floorHead}</div>}
 
           {!wide ? (
-            <Stack bets={shown} grouped={grouped} zone={zone} floor={floor} openId={openId} marked={marked} onMark={mark} onOpen={setOpenId} onMove={choose} />
+            <Stack bets={shown} grouped={grouped} range={range} zone={zone} floor={floor} openId={openId} marked={marked} onMark={mark} onOpen={setOpenId} onMove={choose} onSettle={settleGame} />
           ) : (
             <div className="relative border-b border-border max-[90rem]:overflow-x-auto">
               <table className="w-full min-w-[46rem] text-[0.8125rem] min-[90rem]:min-w-0">
@@ -329,8 +340,16 @@ export function SheetNight({ data, today, feedOn }: { data: NightData; today: st
                       {grouped && b.row.sheetId !== shown[i - 1]?.row.sheetId && (
                         <tr>
                           <th scope="colgroup" colSpan={columns} className="px-2 pb-1.5 pt-5 text-left font-semibold text-fg">
-                            {b.row.away} <span className="font-normal text-fg-subtle">at</span> {b.row.home}
-                            {b.row.startsAt && <span className="ml-2 font-normal text-fg-subtle">{formatKickoff(b.row.startsAt, { timeZone: zone })}</span>}
+                            <span className="flex items-center gap-2">
+                              <span>
+                                {b.row.away} <span className="font-normal text-fg-subtle">at</span> {b.row.home}
+                                <span className="ml-2 font-normal text-fg-subtle">{gameWhen(b.row, range, zone)}</span>
+                              </span>
+                              <GameTally rows={shown.filter((x) => x.row.sheetId === b.row.sheetId).map((x) => x.row)} />
+                              <button type="button" onClick={() => settleGame(b.row.sheetId)} className={cn("ml-auto rounded-md px-2 py-0.5 text-xs font-medium", game === b.row.sheetId && !open ? "bg-fg text-black" : "text-fg-muted hover:bg-surface-2 hover:text-fg")}>
+                                Settle game
+                              </button>
+                            </span>
                           </th>
                         </tr>
                       )}
@@ -380,17 +399,19 @@ export function SheetNight({ data, today, feedOn }: { data: NightData; today: st
         </section>
 
         <aside
-          aria-label={open ? "Chosen bet" : "By market"}
+          aria-label={open ? "Chosen bet" : gameBets.length ? "Settle game" : "By market"}
           className={cn(
             "min-[90rem]:sticky min-[90rem]:top-6 min-[90rem]:max-h-[calc(100dvh-3rem)] min-[90rem]:overflow-y-auto",
             // With no room beside the list it slides over: from the right on a laptop, from below on a phone.
-            open && "max-[90rem]:fixed max-[90rem]:z-40 max-[90rem]:overflow-y-auto max-[90rem]:border-border-strong max-[90rem]:bg-surface-2 max-[90rem]:p-4",
-            open && "max-md:inset-x-0 max-md:bottom-0 max-md:max-h-[75dvh] max-md:border-t max-md:pb-6",
-            open && "md:max-[90rem]:inset-y-0 md:max-[90rem]:right-0 md:max-[90rem]:w-80 md:max-[90rem]:border-l md:max-[90rem]:pt-6",
+            (open || gameBets.length > 0) && "max-[90rem]:fixed max-[90rem]:z-40 max-[90rem]:overflow-y-auto max-[90rem]:border-border-strong max-[90rem]:bg-surface-2 max-[90rem]:p-4",
+            (open || gameBets.length > 0) && "max-md:inset-x-0 max-md:bottom-0 max-md:max-h-[75dvh] max-md:border-t max-md:pb-6",
+            (open || gameBets.length > 0) && "md:max-[90rem]:inset-y-0 md:max-[90rem]:right-0 md:max-[90rem]:w-80 md:max-[90rem]:border-l md:max-[90rem]:pt-6",
           )}
         >
           {open ? (
-            <Inspector key={open.row.id} bet={open} night={night} units={units} setUnits={setUnits} pending={pending} zone={zone} onClose={() => setOpenId(null)} onMove={(id) => choose(open, id)} onAdd={(extra) => add([{ ...toAdd(open, units), ...extra }])} />
+            <Inspector key={open.row.id} bet={open} night={open.row.night} units={units} setUnits={setUnits} pending={pending} zone={zone} onClose={() => setOpenId(null)} onMove={(id) => choose(open, id)} onAdd={(extra) => add([{ ...toAdd(open, units), ...extra }])} />
+          ) : gameBets.length > 0 ? (
+            <GameSettle key={game} bets={gameBets} onClose={() => setGame("")} />
           ) : (
             <Markets bets={bets} market={filters.market ?? ""} onPick={(m) => setFilters((f) => ({ ...f, market: f.market === m ? "" : m }))} />
           )}
@@ -405,7 +426,8 @@ export function SheetNight({ data, today, feedOn }: { data: NightData; today: st
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
 function Headline({ data, bets, today, zone, feedOn }: { data: NightData; bets: Bet[]; today: string; zone: string | undefined; feedOn: boolean }) {
-  const { night, rows, sheets } = data;
+  const { night, rows, sheets, from, to } = data;
+  const range = from !== to;
   const latest = sheets.filter((s) => s.latest);
   const again = latest.filter((s) => s.version > 1);
   const changed = (kind: string) => rows.filter((r) => r.change?.kind === kind).length;
@@ -418,19 +440,28 @@ function Headline({ data, bets, today, zone, feedOn }: { data: NightData; bets: 
   const parts = [
     again.length > 0 && `Posted again for ${count(again.length, "game")}: ${[`${changed("new")} new`, changed("flipped") > 0 && `${changed("flipped")} flipped`, changed("line") > 0 && `${changed("line")} at another line`, gone > 0 && `${gone} gone`].filter(Boolean).join(", ")}.`,
     onBoard > 0 && `${count(onBoard, "bet")} on the board.`,
-    t.n > 0 ? `He went ${t.won}–${t.lost}, ${formatUnits(t.net)} at a unit each.` : night < today && "No results yet.",
+    t.n > 0 ? `He went ${t.won}–${t.lost}, ${formatUnits(t.net)} at a unit each.` : to < today && "No results yet.",
   ].filter(Boolean);
   return (
     <div className="mt-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div>
         <h2 className="text-lg font-semibold tracking-tight">
-          {formatSlateWeekday(night)}, {formatSlateDate(night).replace(/^\w+, /, "")}
-          {night === today && <span className="text-fg-muted">, tonight</span>}
+          {range ? (
+            <>
+              {formatSlateDate(from).replace(/^\w+, /, "")} to {formatSlateDate(to).replace(/^\w+, /, "")}
+              <span className="num text-fg-muted">, {count(new Set(rows.map((r) => r.night)).size, "night")}</span>
+            </>
+          ) : (
+            <>
+              {formatSlateWeekday(night)}, {formatSlateDate(night).replace(/^\w+, /, "")}
+              {night === today && <span className="text-fg-muted">, tonight</span>}
+            </>
+          )}
         </h2>
         <p className="num mt-0.5 max-w-[75ch] text-sm text-fg-muted">
           {count(rows.length, "bet")} on {count(latest.length, "game")}
           {nfl > 0 && nfl < latest.length && `, ${latest.length - nfl} NBA and ${nfl} NFL`}
-          {posted && `. Posted ${formatDateTime(posted, { timeZone: zone })}`}. {parts.join(" ")}
+          {posted && (range ? `. Last posted ${formatDateTime(posted, { timeZone: zone })}` : `. Posted ${formatDateTime(posted, { timeZone: zone })}`)}. {parts.join(" ")}
         </p>
       </div>
       {feedOn && upcoming.length > 0 && <OddsButton missing={upcoming.filter((s) => !s.oddsLoaded).map((s) => s.gameId!)} all={upcoming.map((s) => s.gameId!)} />}
@@ -439,25 +470,67 @@ function Headline({ data, bets, today, zone, feedOn }: { data: NightData; bets: 
 }
 
 /** The night's games as a scoreboard writes them, each one a filter. */
-function Games({ rows, zone, value, onPick }: { rows: SheetRow[]; zone: string | undefined; value: string; onPick: (g: string) => void }) {
-  const games = [...new Map(rows.map((r) => [r.sheetId, r])).values()];
+/** More games than this and they're a list to pick from, not chips. */
+const CHIPS = 24;
+
+function Games({ rows, zone, range, value, onPick }: { rows: SheetRow[]; zone: string | undefined; range: boolean; value: string; onPick: (g: string) => void }) {
+  const games = [...new Map(rows.map((r) => [r.sheetId, r])).values()].sort((a, b) => a.night.localeCompare(b.night) || (a.startsAt?.getTime() ?? 0) - (b.startsAt?.getTime() ?? 0));
   if (games.length < 2) return null;
   const leagues = [...new Set(games.map((g) => g.league))];
+  const label = (g: SheetRow) => `${range ? `${formatSlateDate(g.night).replace(/^\w+, /, "")}: ` : ""}${abbr(g.league, g.away)} @ ${abbr(g.league, g.home)}`;
   const chip = (key: string, label: React.ReactNode, n: number, title?: string) => (
     <button key={key} type="button" aria-pressed={value === key} title={title} onClick={() => onPick(key)} className={cn("num flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs transition-colors", value === key ? "bg-fg font-semibold text-black" : "bg-surface-2 text-fg-muted hover:bg-surface-3 hover:text-fg")}>
       {label}
       <span className={value === key ? "font-normal" : "text-fg-subtle"}>{n}</span>
     </button>
   );
+  const many = games.length > CHIPS;
   return (
     <div role="group" aria-label="Game" className="-mx-4 mt-3 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0">
       {leagues.length > 1 && leagues.map((l) => chip(l, `All ${l}`, rows.filter((r) => r.league === l).length))}
-      {games.map((g) => chip(g.sheetId, `${abbr(g.league, g.away)} @ ${abbr(g.league, g.home)}`, rows.filter((r) => r.sheetId === g.sheetId).length, `${g.away} at ${g.home}${g.startsAt ? `, ${formatKickoff(g.startsAt, { timeZone: zone })}` : ""}`))}
+      {many ? (
+        <select aria-label={`One of ${games.length} games`} value={value.length > 3 ? value : ""} onChange={(e) => onPick(e.target.value || value)} className={cn("num h-7 max-w-full rounded-md border bg-black px-2 text-xs text-fg", value.length > 3 ? "border-brand/60" : "border-border")}>
+          <option value="">Any of {games.length} games</option>
+          {games.map((g) => (
+            <option key={g.sheetId} value={g.sheetId}>
+              {label(g)} ({rows.filter((r) => r.sheetId === g.sheetId).length})
+            </option>
+          ))}
+        </select>
+      ) : (
+        games.map((g) => chip(g.sheetId, label(g), rows.filter((r) => r.sheetId === g.sheetId).length, `${g.away} at ${g.home}${g.startsAt ? `, ${formatKickoff(g.startsAt, { timeZone: zone })}` : ""}`))
+      )}
     </div>
   );
 }
 
 /* --------------------------------------------------------------------- rows */
+
+/** When a game is: its start, and over a range its date too. */
+function gameWhen(row: SheetRow, range: boolean, zone: string | undefined): string {
+  const date = formatSlateDate(row.night).replace(/^\w+, /, "");
+  if (!row.startsAt) return range ? date : "";
+  return range ? `${date}, ${formatKickoff(row.startsAt, { timeZone: zone }).replace(/^\w+,? /, "")}` : formatKickoff(row.startsAt, { timeZone: zone });
+}
+
+/** A game's settled bets as W–L in the result colours, beside its name. */
+function GameTally({ rows }: { rows: SheetRow[] }) {
+  const t = tally(rows);
+  const open = rows.filter((r) => !r.result && !r.open).length;
+  if (t.n === 0 && open === 0) return null;
+  return (
+    <span className="num text-xs font-normal">
+      {t.n > 0 && (
+        <>
+          <span className="text-hit">{t.won}</span>
+          <span className="text-fg-subtle">–</span>
+          <span className="text-miss">{t.lost}</span>
+        </>
+      )}
+      {open > 0 && <span className="text-pending">{t.n > 0 ? ", " : ""}{open} to settle</span>}
+    </span>
+  );
+}
 
 const TONE: Record<string, string> = { won: "text-hit", lost: "text-miss" };
 
@@ -554,7 +627,7 @@ function Row({ bet: b, nums, playing, graded, grouped, floor, on, marked, onMark
 }
 
 /** The same list on a phone: name and price on one line, the track full width under it. */
-function Stack({ bets, grouped, zone, floor, openId, marked, onMark, onOpen, onMove }: { bets: Bet[]; grouped: boolean; zone: string | undefined; floor: number | null; openId: string | null; marked: Set<string>; onMark: (id: string) => void; onOpen: (id: string) => void; onMove: (b: Bet, lineId: string) => void }) {
+function Stack({ bets, grouped, range, zone, floor, openId, marked, onMark, onOpen, onMove, onSettle }: { bets: Bet[]; grouped: boolean; range: boolean; zone: string | undefined; floor: number | null; openId: string | null; marked: Set<string>; onMark: (id: string) => void; onOpen: (id: string) => void; onMove: (b: Bet, lineId: string) => void; onSettle: (sheetId: string) => void }) {
   return (
     <ul className="border-b border-border">
       {bets.map((b, i) => {
@@ -563,8 +636,14 @@ function Stack({ bets, grouped, zone, floor, openId, marked, onMark, onOpen, onM
         return (
           <li key={row.id}>
             {grouped && row.sheetId !== bets[i - 1]?.row.sheetId && (
-              <h3 className="pb-2 pt-6 text-sm font-semibold text-fg">
-                {b.game} {row.startsAt && <span className="font-normal text-fg-subtle">{formatKickoff(row.startsAt, { timeZone: zone })}</span>}
+              <h3 className="flex items-center gap-2 pb-2 pt-6 text-sm font-semibold text-fg">
+                <span>
+                  {b.game} <span className="font-normal text-fg-subtle">{gameWhen(row, range, zone)}</span>
+                </span>
+                <GameTally rows={bets.filter((x) => x.row.sheetId === row.sheetId).map((x) => x.row)} />
+                <button type="button" onClick={() => onSettle(row.sheetId)} className="ml-auto rounded-md px-2 py-0.5 text-xs font-medium text-fg-muted hover:bg-surface-2 hover:text-fg">
+                  Settle
+                </button>
               </h3>
             )}
             <div className={cn("-mx-2 border-t border-border/60 px-2 py-2.5", openId === row.id ? "bg-brand/12" : row.result && WASH[row.result], row.result && EDGE[row.result])}>

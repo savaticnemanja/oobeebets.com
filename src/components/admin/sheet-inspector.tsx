@@ -4,6 +4,7 @@ import * as React from "react";
 import { Check, Loader2, TriangleAlert, X } from "lucide-react";
 import { PlayerCalls } from "@/components/admin/sheet-calls";
 import { BOOK_SHORT, Stake } from "@/components/admin/sheet-frame";
+import { SettleBet } from "@/components/admin/sheet-settle";
 import { RESULT, chanceAt, evFor, expectsText, phrase, pointLabel, priceText, resultText, type Bet } from "@/components/admin/sheet-model";
 import { Button } from "@/components/ui/button";
 import { MAX_UNITS } from "@/lib/board";
@@ -161,6 +162,9 @@ export function Inspector({
       ) : (
         <p className="mt-4 text-xs text-fg-muted">{!row.marketKey ? "The odds feed doesn't carry this stat, so it can't go on the board." : row.open ? "The books have no price for this yet." : "No result yet."}</p>
       )}
+
+      {/* Once it's started: before then there's nothing to settle. */}
+      {!row.open && <SettleBet row={row} />}
 
       {row.player && (
         <section className="mt-5 border-t border-border pt-3">

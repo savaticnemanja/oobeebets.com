@@ -5,8 +5,8 @@ import { requireAdminPage } from "@/lib/auth";
 import { UPCOMING_DAYS } from "@/lib/odds/board";
 import { ensureUpcomingOdds, getFeedStatus } from "@/lib/odds/sync";
 import { gradeSheetsSoon, resultsState } from "@/lib/sheets/results";
-import { getNights, getSheetNight, getSheetRecord } from "@/lib/sheets/store";
-import { slateDateString } from "@/lib/slate-date";
+import { MAX_RANGE_DAYS, getNights, getSheetNight, getSheetRecord } from "@/lib/sheets/store";
+import { addDays, slateDateString } from "@/lib/slate-date";
 import { Empty } from "@/components/admin/kit";
 import { FeedNotice } from "@/components/admin/pick-composer";
 import { SheetsHeader } from "@/components/admin/sheet-frame";
@@ -23,7 +23,7 @@ export const dynamic = "force-dynamic";
  * beside what the books offer, to move a line and put it on the board. And the
  * track record: every night added up, to know how far to trust him.
  */
-export default async function AdminSheetsPage({ searchParams }: { searchParams: Promise<{ night?: string; view?: string; league?: string; days?: string; q?: string }> }) {
+export default async function AdminSheetsPage({ searchParams }: { searchParams: Promise<{ night?: string; from?: string; to?: string; view?: string; league?: string; days?: string; q?: string }> }) {
   await requireAdminPage();
   const params = await searchParams;
   const today = slateDateString();
@@ -39,17 +39,18 @@ export default async function AdminSheetsPage({ searchParams }: { searchParams: 
     const [nights, record, results] = await Promise.all([getNights(), getSheetRecord({ league: scope.league, days: scope.days, search: scope.q }), resultsState()]);
     return (
       <div>
-        <SheetsHeader nights={nights} night={null} today={today} demo={false} />
+        <SheetsHeader nights={nights} night={null} from={null} today={today} demo={false} />
         {nights.length === 0 ? <None /> : <SheetRecord data={record} scope={scope} results={results} />}
       </div>
     );
   }
 
-  const [data, feed] = await Promise.all([getSheetNight(params.night), getFeedStatus()]);
+  const range = rangeOf(params.from, params.to);
+  const [data, feed] = await Promise.all([getSheetNight(params.night, range), getFeedStatus()]);
   const playing = data.rows.some((r) => r.open);
   return (
     <div>
-      <SheetsHeader nights={data.nights} night={data.night} today={today} demo={data.demoOdds} />
+      <SheetsHeader nights={data.nights} night={data.night} from={data.from} today={today} demo={data.demoOdds} />
       {data.nights.length === 0 ? (
         <None />
       ) : (
@@ -59,13 +60,24 @@ export default async function AdminSheetsPage({ searchParams }: { searchParams: 
               <FeedNotice feed={feed} />
             </div>
           )}
-          {/* Keyed by night, so filters and moved lines don't carry over to another one's bets. */}
-          <SheetNight key={data.night} data={data} today={today} feedOn={feed.configured} />
-          <SheetList sheets={data.sheets} />
+          {/* Keyed by the days shown, so filters and moved lines don't carry over to other bets. */}
+          <SheetNight key={`${data.from}:${data.to}`} data={data} today={today} feedOn={feed.configured} />
+          {data.from === data.to && <SheetList sheets={data.sheets} />}
         </>
       )}
     </div>
   );
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** `from` and `to` as a range of nights, in order and at most MAX_RANGE_DAYS long; either alone is that one night. */
+function rangeOf(from?: string, to?: string): { from: string; to: string } | undefined {
+  const a = from && DAY.test(from) && !Number.isNaN(Date.parse(from)) ? from : null;
+  const b = to && DAY.test(to) && !Number.isNaN(Date.parse(to)) ? to : null;
+  if (!a && !b) return undefined;
+  const [lo, hi] = [a ?? b!, b ?? a!].sort();
+  return { from: [lo, addDays(hi, -(MAX_RANGE_DAYS - 1))].sort().pop()!, to: hi };
 }
 
 function None() {

@@ -7,7 +7,7 @@ import { db } from "@/db";
 import { auditLog, games, lines, picks, selections, sheetPicks, sheets, slates, statPlayers } from "@/db/schema";
 import { createPickAction } from "@/app/actions/admin";
 import { rateLimit, requireAdmin, type AuthContext } from "@/lib/auth";
-import { baseMarket, isGameMarket } from "@/lib/odds/markets";
+import { baseMarket, gradeLine, isGameMarket } from "@/lib/odds/markets";
 import { playerKey } from "@/lib/odds/props";
 import { statsConfigured } from "@/lib/players/balldontlie";
 import { ensureGameAlternates, ensureGameProps, feedConfigured } from "@/lib/odds/sync";
@@ -264,4 +264,63 @@ async function addOne(item: z.output<typeof addSchema>[number]): Promise<Result>
     .limit(1);
   if (pick) await db.update(sheetPicks).set({ pickId: pick.id }).where(eq(sheetPicks.id, bet.bet.id));
   return { ok: true, message: created.message ?? "Pick added." };
+}
+
+/* ----------------------------------------------------- settled by hand */
+
+const settleSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1, "Choose a bet first").max(5000, "That's more bets than one go takes"),
+  /** Null reopens them; the results job may then grade them again. */
+  result: z.enum(["won", "lost", "push", "void"]).nullable(),
+});
+
+/** Sets how bets came out, for what the stats feed can't grade or got wrong. */
+export async function settleSheetPicksAction(ids: string[], result: "won" | "lost" | "push" | "void" | null): Promise<Result> {
+  const actor = await requireAdmin();
+  const parsed = settleSchema.safeParse({ ids, result });
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Bad request" };
+  const done = await db
+    .update(sheetPicks)
+    .set({ result: parsed.data.result, resultValue: null })
+    .where(inArray(sheetPicks.id, parsed.data.ids))
+    .returning({ id: sheetPicks.id });
+  if (done.length === 0) return { ok: false, error: "Those bets are gone." };
+  await audit(actor, "sheet.settled", null, { bets: done.length, result: parsed.data.result });
+  revalidatePath("/admin/sheets");
+  return { ok: true, message: parsed.data.result ? `${plural(done.length, "bet")} marked ${parsed.data.result}.` : `${plural(done.length, "bet")} reopened.` };
+}
+
+const scoreSchema = z.object({
+  sheetId: z.string().uuid(),
+  away: z.number().int().min(0).max(400),
+  home: z.number().int().min(0).max(400),
+});
+
+/** A game's final score settles the spreads, totals and moneylines on its sheet. */
+export async function settleSheetGameAction(sheetId: string, away: number, home: number): Promise<Result> {
+  const actor = await requireAdmin();
+  const parsed = scoreSchema.safeParse({ sheetId, away, home });
+  if (!parsed.success) return { ok: false, error: "Enter both scores as whole numbers." };
+  const [sheet] = await db.select().from(sheets).where(eq(sheets.id, parsed.data.sheetId));
+  if (!sheet) return { ok: false, error: "That sheet is gone." };
+  const bets = await db
+    .select({ id: sheetPicks.id, marketKey: sheetPicks.marketKey, outcome: sheetPicks.outcome, point: sheetPicks.point })
+    .from(sheetPicks)
+    .where(eq(sheetPicks.sheetId, sheet.id));
+  const g = { homeTeam: sheet.homeTeam, awayTeam: sheet.awayTeam, homeScore: parsed.data.home, awayScore: parsed.data.away };
+  const graded = bets.flatMap((b) => {
+    if (!b.marketKey || !isGameMarket(b.marketKey)) return [];
+    const status = gradeLine({ marketKey: b.marketKey, outcome: b.outcome, player: null, point: b.point === null ? null : Number(b.point) }, g);
+    if (status !== "won" && status !== "lost" && status !== "push") return [];
+    const value = b.marketKey === "totals" ? g.homeScore + g.awayScore : b.outcome === g.homeTeam ? g.homeScore - g.awayScore : g.awayScore - g.homeScore;
+    return [{ id: b.id, status, value }];
+  });
+  if (graded.length === 0) return { ok: false, error: "This sheet has no spread, total or moneyline to settle." };
+  const rows = graded.map((r) => sql`(${r.id}::uuid, ${r.status}::pick_status, ${r.value}::numeric)`);
+  await db.execute(sql`update ${sheetPicks} set result = v.result, result_value = v.value from (values ${sql.join(rows, sql`, `)}) as v(id, result, value) where ${sheetPicks.id} = v.id`);
+  await audit(actor, "sheet.game_settled", sheet.id, { game: `${sheet.awayTeam} @ ${sheet.homeTeam}`, away: g.awayScore, home: g.homeScore, bets: graded.length });
+  revalidatePath("/admin/sheets");
+  const won = graded.filter((r) => r.status === "won").length;
+  const lost = graded.filter((r) => r.status === "lost").length;
+  return { ok: true, message: `${sheet.awayTeam} ${g.awayScore}, ${sheet.homeTeam} ${g.homeScore}: ${plural(graded.length, "game bet")} settled, ${won}–${lost}.` };
 }

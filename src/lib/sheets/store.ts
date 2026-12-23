@@ -17,6 +17,8 @@ export type Change = { kind: "new" } | { kind: "flipped"; from: string } | { kin
 /** One bet of a night: what the sheet said, what the books say now, and how it came out. */
 export interface SheetRow {
   id: string;
+  /** The night it's on, YYYY-MM-DD. */
+  night: string;
   sheetId: string;
   gameId: string | null;
   league: string;
@@ -88,7 +90,11 @@ export interface Night {
 }
 
 export interface SheetNight {
+  /** The night shown; over a range, its last. */
   night: string;
+  /** The first and last night shown: the same one unless a range was asked for. */
+  from: string;
+  to: string;
   nights: Night[];
   rows: SheetRow[];
   sheets: SheetInfo[];
@@ -153,18 +159,25 @@ function startOf(night: string, label: string | null): Date | null {
 const market = (key: string | null, stat: string) => (key ? marketLabel(key) : stat.replace(/^\w/, (c) => c.toUpperCase()));
 const n = (v: string | null) => (v === null ? null : Number(v));
 
-/** One night: the one asked for, else the next with a game still to play, else the last. */
-export async function getSheetNight(requested?: string): Promise<SheetNight> {
+/** The most nights one range shows: a busy night is a few hundred bets. */
+export const MAX_RANGE_DAYS = 92;
+
+/**
+ * One night: the one asked for, else the next with a game still to play, else
+ * the last. With `range`, every night from its first to its last instead.
+ */
+export async function getSheetNight(requested?: string, range?: { from: string; to: string }): Promise<SheetNight> {
   await linkSheetsToGames(db);
   const nights = await getNights();
-  const night = nights.find((x) => x.night === requested)?.night ?? nights.find((x) => x.open > 0)?.night ?? nights[nights.length - 1]?.night ?? slateDateString();
+  const night = range ? range.to : (nights.find((x) => x.night === requested)?.night ?? nights.find((x) => x.open > 0)?.night ?? nights[nights.length - 1]?.night ?? slateDateString());
+  const from = range ? range.from : night;
 
   const found = await db
-    .select({ sheet: sheets, game: games })
+    .select({ sheet: sheets, game: games, night: NIGHT })
     .from(sheets)
     .leftJoin(games, eq(games.id, sheets.gameId))
-    .where(sql`${NIGHT} = ${night}`);
-  const at = (f: (typeof found)[number]) => (f.game?.commenceTime ?? startOf(night, f.sheet.startLabel))?.getTime() ?? Infinity;
+    .where(range ? sql`${NIGHT} between ${from} and ${night}` : sql`${NIGHT} = ${night}`);
+  const at = (f: (typeof found)[number]) => (f.game?.commenceTime ?? startOf(f.night, f.sheet.startLabel))?.getTime() ?? Infinity;
   found.sort((a, b) => at(a) - at(b) || a.sheet.awayTeam.localeCompare(b.sheet.awayTeam) || b.sheet.version - a.sheet.version);
   const ids = found.map((f) => f.sheet.id);
   const bets = ids.length
@@ -186,11 +199,12 @@ export async function getSheetNight(requested?: string): Promise<SheetNight> {
   // The same bet across two versions, whichever side or line each has.
   const about = (b: typeof sheetPicks.$inferSelect) => `${b.marketKey ?? b.stat}|${b.player ? playerKey(b.player) : ""}`;
   const before = new Map(
-    found.map(({ sheet }) => [sheet.id, found.find((f) => f.sheet.version === sheet.version - 1 && f.sheet.awayTeam === sheet.awayTeam && f.sheet.homeTeam === sheet.homeTeam)?.sheet.id]),
+    // On its own night: over a range, two teams can meet twice.
+    found.map(({ sheet, night: on }) => [sheet.id, found.find((f) => f.night === on && f.sheet.version === sheet.version - 1 && f.sheet.awayTeam === sheet.awayTeam && f.sheet.homeTeam === sheet.homeTeam)?.sheet.id]),
   );
   const rows: SheetRow[] = found
     .filter((f) => f.sheet.isLatest)
-    .flatMap(({ sheet, game }) => {
+    .flatMap(({ sheet, game, night: on }) => {
       const list = bySheet.get(sheet.id) ?? [];
       const earlier = before.get(sheet.id);
       const was = earlier ? new Map((bySheet.get(earlier) ?? []).map((b) => [about(b.bet), b.bet])) : null;
@@ -201,12 +215,13 @@ export async function getSheetNight(requested?: string): Promise<SheetNight> {
         const old = was?.get(about(bet));
         return {
           id: bet.id,
+          night: on,
           sheetId: sheet.id,
           gameId: sheet.gameId,
           league: sheet.league,
           away: sheet.awayTeam,
           home: sheet.homeTeam,
-          startsAt: game?.commenceTime ?? startOf(night, sheet.startLabel),
+          startsAt: game?.commenceTime ?? startOf(on, sheet.startLabel),
           open,
           format: sheet.format as SheetFormat,
           category: bet.category,
@@ -245,6 +260,8 @@ export async function getSheetNight(requested?: string): Promise<SheetNight> {
 
   return {
     night,
+    from,
+    to: night,
     nights,
     rows,
     sheets: found.map(({ sheet, game }) => {
