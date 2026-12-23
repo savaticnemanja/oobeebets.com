@@ -15,17 +15,19 @@ export async function register() {
 /**
  * Server errors (render, route handler, server action) become tickets in the
  * external tracker (lib/tracker.ts) — once per kind of error a day, at most
- * 30 an hour. Nothing happens without TRACKER_API_KEY. Loaded lazily so the
- * edge runtime never pulls it in.
+ * 30 an hour, except errors that are not bugs (isReportableError). Nothing
+ * happens without TRACKER_API_KEY. Loaded lazily so the edge runtime never
+ * pulls it in.
  */
 let gate: ((e: { message: string; stack?: string }) => boolean) | undefined;
 
 export const onRequestError: Instrumentation.onRequestError = async (err, request, context) => {
   if (process.env.NEXT_RUNTIME !== "nodejs" || !process.env.TRACKER_API_KEY) return;
   try {
-    const { errorGate, errorTicket, pathOnly, sendTicket } = await import("@/lib/tracker");
-    const { SITE } = await import("@/lib/site");
+    const { errorGate, errorTicket, isReportableError, pathOnly, sendTicket } = await import("@/lib/tracker");
     const e = err instanceof Error ? err : new Error(String(err));
+    if (!isReportableError(e.message)) return;
+    const { SITE } = await import("@/lib/site");
     gate ??= errorGate();
     if (!gate({ message: e.message, stack: e.stack })) return;
     sendTicket(

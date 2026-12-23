@@ -188,6 +188,24 @@ export function errorFingerprint(message: string, stack = ""): string {
   return (h >>> 0).toString(16).padStart(8, "0");
 }
 
+/**
+ * Errors Next raises that are not bugs in this app, so they never become
+ * tickets (Next still prints them in the server log).
+ *
+ * "Failed to find Server Action": a form posted with an action id this build
+ * doesn't have. That is a page from an older build submitted without
+ * JavaScript, or before it hydrated, or a bot replaying a scraped form or
+ * probing for server actions. Next answers the fetch variant itself, with a
+ * 404 and a warning, and the error page tells a real visitor to reload
+ * (app/error.tsx). The no-JS variant still throws, which Next's own TODO
+ * in action-handler.js admits. It reached the tracker as #406 and #408.
+ */
+const NOT_A_BUG = [/^Failed to find Server Action\b/];
+
+export function isReportableError(message: string): boolean {
+  return !NOT_A_BUG.some((re) => re.test(message));
+}
+
 export type ServerError = {
   message: string;
   stack?: string;
