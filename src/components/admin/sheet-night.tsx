@@ -4,7 +4,7 @@ import * as React from "react";
 import { ArrowDown, ArrowUp, Check, ListFilter, Loader2, TriangleAlert, X } from "lucide-react";
 import { Inspector } from "@/components/admin/sheet-inspector";
 import { Lean, OddsButton, Stake, useAdd } from "@/components/admin/sheet-frame";
-import { NUM, RESULT, TEXT, changeText, chanceAt, expectsText, isNum, isOverUnder, phrase, pointLabel, priceText, rangeTest, resultText, rungFor, sideOf, signed, tally, toAdd, work, type Bet, type NumKey, type SortKey } from "@/components/admin/sheet-model";
+import { EDGE, NUM, RESULT, TEXT, WASH, changeText, chanceAt, expectsText, isNum, isOverUnder, phrase, pointLabel, priceText, rangeTest, resultText, rungFor, sideOf, signed, tally, toAdd, work, type Bet, type NumKey, type SortKey } from "@/components/admin/sheet-model";
 import { ChanceTrack, FloorSlider } from "@/components/admin/sheet-track";
 import { useViewerZone } from "@/components/local-time";
 import { Button } from "@/components/ui/button";
@@ -523,13 +523,13 @@ function Row({ bet: b, nums, playing, graded, grouped, floor, on, marked, onMark
     ev: b.ev === null ? "" : <span className={b.ev > 0 ? "text-hit" : "text-miss"}>{signed(Math.round(b.ev))}%</span>,
   };
   return (
-    <tr id={`bet-${row.id}`} onClick={onOpen} className={cn("h-10 cursor-pointer scroll-mb-4 scroll-mt-24 border-t border-border/60", on ? "bg-brand/12" : "hover:bg-surface-2")}>
+    <tr id={`bet-${row.id}`} onClick={onOpen} className={cn("h-10 cursor-pointer scroll-mb-4 scroll-mt-24 border-t border-border/60", on ? "bg-brand/12" : cn(row.result && WASH[row.result], "hover:bg-surface-2"))}>
       {playing && (
-        <td className="pl-2" onClick={(e) => e.stopPropagation()}>
+        <td className={cn("pl-2", row.result && EDGE[row.result])} onClick={(e) => e.stopPropagation()}>
           <input type="checkbox" aria-label={`Choose ${b.name}, ${phrase(b)}`} checked={marked && b.ready} disabled={!b.ready} onChange={onMark} className="block size-3.5 accent-brand disabled:opacity-25" />
         </td>
       )}
-      <td className="px-2">
+      <td className={cn("px-2", !playing && row.result && EDGE[row.result])}>
         <button type="button" aria-expanded={on} className="flex items-center gap-2 whitespace-nowrap text-left font-medium text-fg">
           {b.name}
           {!grouped && b.name !== b.game && !playing && <span className="text-xs font-normal text-fg-subtle">{b.game}</span>}
@@ -567,7 +567,7 @@ function Stack({ bets, grouped, zone, floor, openId, marked, onMark, onOpen, onM
                 {b.game} {row.startsAt && <span className="font-normal text-fg-subtle">{formatKickoff(row.startsAt, { timeZone: zone })}</span>}
               </h3>
             )}
-            <div className={cn("border-t border-border/60 py-2.5", openId === row.id && "bg-brand/12")}>
+            <div className={cn("-mx-2 border-t border-border/60 px-2 py-2.5", openId === row.id ? "bg-brand/12" : row.result && WASH[row.result], row.result && EDGE[row.result])}>
               <div className="flex items-start gap-3">
                 {row.open && <input type="checkbox" aria-label={`Choose ${b.name}, ${phrase(b)}`} checked={marked.has(row.id) && b.ready} disabled={!b.ready} onChange={() => onMark(row.id)} className="mt-0.5 size-5 accent-brand disabled:opacity-25" />}
                 <button type="button" onClick={() => onOpen(row.id)} className="min-w-0 flex-1 text-left">

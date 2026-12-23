@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { playerCallsAction } from "@/app/actions/sheets";
-import { RESULT, expectsText, isOverUnder, pointLabel, resultText, tally } from "@/components/admin/sheet-model";
+import { EDGE, RESULT, WASH, expectsText, isOverUnder, pointLabel, resultText, tally } from "@/components/admin/sheet-model";
 import { formatSlateDate } from "@/lib/i18n/format";
 import type { Call } from "@/lib/sheets/store";
 import { cn } from "@/lib/utils";
@@ -63,7 +63,7 @@ export function PlayerCalls({ league, player, market, before }: { league: string
         <table className="mt-1.5 w-full text-xs">
           <thead className="text-fg-subtle">
             <tr>
-              <th scope="col" className="h-7 text-left font-medium">Night</th>
+              <th scope="col" className="h-7 pl-2 text-left font-medium">Night</th>
               <th scope="col" className="text-left font-medium">Call</th>
               <th scope="col" className="pr-2 text-right font-medium">He said</th>
               <th scope="col" className="text-right font-medium">Result</th>
@@ -71,8 +71,8 @@ export function PlayerCalls({ league, player, market, before }: { league: string
           </thead>
           <tbody>
             {list.slice(0, all ? undefined : FIRST).map((c, i) => (
-              <tr key={i} className="h-7 border-t border-border/60">
-                <td className="num whitespace-nowrap pr-2 text-fg-subtle">
+              <tr key={i} className={cn("h-7 border-t border-border/60", c.result && WASH[c.result])}>
+                <td className={cn("num whitespace-nowrap pl-2 pr-2 text-fg-subtle", c.result && EDGE[c.result])}>
                   <Link href={`/admin/sheets?night=${c.night}`} title={c.opponent} className="hover:text-fg hover:underline">
                     {formatSlateDate(c.night).replace(/^\w+, /, "")}
                   </Link>

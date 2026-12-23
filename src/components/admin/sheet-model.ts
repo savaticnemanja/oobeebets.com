@@ -37,6 +37,9 @@ export const isOverUnder = (outcome: string) => outcome === "Over" || outcome ==
 export const sideOf = (r: { outcome: string }) => (isOverUnder(r.outcome) ? r.outcome : nick(r.outcome));
 export const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 export const RESULT = { won: "Won", lost: "Lost", push: "Push", void: "Void", pending: "Pending" } as const;
+/** A settled bet's row: a green or red bar down its left edge and a faint wash, as the board's graded picks have, so a night scans as a column of results. */
+export const EDGE: Record<string, string> = { won: "shadow-[inset_3px_0_0_var(--color-hit)]", lost: "shadow-[inset_3px_0_0_var(--color-miss)]" };
+export const WASH: Record<string, string> = { won: "bg-hit/[0.07]", lost: "bg-miss/[0.07]" };
 
 /** The model's chance at a rung: its own number where it gave one, else moved along with the odds. */
 function modelAt(row: SheetRow, r: { point: number | null; price: number }, atSheet: number | null): number | null {
