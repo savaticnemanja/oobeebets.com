@@ -107,6 +107,8 @@ Never invent a result. Settle from the `feedScore` that `settle.queue` gives, fr
 
 **"How is Kashi doing?"** `sheets.record`, with `league` or `days` to narrow it, and `sheets.player` for one player. If `results.waiting` isn't 0, some past bets have no result yet: offer `sheets.results`, which fetches fifty players a call. With few results, say so rather than quoting a rate.
 
+**Settle Kashi's bets by hand.** For what the stats feed can't grade, or got wrong. `sheets.list` with `from` and `to` (at most 92 nights) finds them: each row's `id` is the bet, `sheetId` its game. `sheets.settle_game` with the final score settles a game's spreads, totals and moneylines; `sheets.settle` sets `won`, `lost`, `push` or `void` (a player who sat out) on any bets, or `null` to reopen them. Only his record changes, never the board. Say which bets and what result before sending; get the scores and stats from the user or a source they trust, never from memory.
+
 **Put sheet bets on the board.** Call `sheets.list`. Each bet's `ladder` is every line on offer now, with `lineId` and `price`; if it's empty for a game still to play, `sheets.odds` fetches them (it spends odds credits, up to about 19 a game, so say so first). `prob` and `probAt` are the model's chances in percent; a price's implied chance is not the model's. Agree the bets, lines and units with the user, then `sheets.add`.
 
 **Settle results.** Call `settle.queue` (tab `due`, then `community`). For each item, propose a result with its basis (the `feedScore`, or the source you checked). After one confirmation for the batch, settle each item and report any that were refused.
