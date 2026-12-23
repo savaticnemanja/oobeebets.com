@@ -27,7 +27,7 @@ export const ACTIVITY_TYPE_LABEL: Record<ActivityType, string> = {
 
 /** LIKE patterns per type — the filter, and how a row finds its type. */
 const PATTERNS: Record<ActivityType, string[]> = {
-  board: ["slate.%", "pick.created", "pick.deleted", "picks.reordered", "pick.featured", "pick.unfeatured", "parlay.%"],
+  board: ["slate.%", "pick.created", "pick.deleted", "picks.reordered", "pick.featured", "pick.unfeatured", "parlay.%", "sheet.%"],
   results: ["pick.settled.%", "pick.unsettled", "selection.%"],
   people: ["user.%", "billing.%"],
   access: ["invite.%", "waitlist.%", "api_key.%", "provider_key.%"],
@@ -195,6 +195,13 @@ async function describe(rows: Row[]): Promise<ActivityItem[]> {
         .filter(Boolean)
         .join(" · ");
       href = slateLink(str(meta.slateDate), cat);
+    } else if (a === "sheet.imported") {
+      text = `Added ${num(meta.sheets) ?? 0} of Kashi's sheets`;
+      detail = [`${num(meta.picks) ?? 0} picks`, num(meta.unparsed) ? `${meta.unparsed} lines not read` : null].filter(Boolean).join(" · ");
+      href = "/admin/sheets";
+    } else if (a === "sheet.deleted") {
+      text = `Removed a sheet: ${str(meta.game) ?? "a game"}`;
+      href = "/admin/sheets";
     } else if (a === "pick.deleted") {
       text = pick ? `Removed ${pick.selection}` : "Removed a pick from a draft";
       detail = num(meta.rank) !== null ? `was #${meta.rank}` : null;

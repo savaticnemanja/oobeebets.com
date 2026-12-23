@@ -24,6 +24,7 @@
  *      it.
  */
 import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import postgres from "postgres";
 // The app's own board logic, imported rather than re-described. Everything
 // this file expects a viewer to see is computed from it, so a product change
@@ -49,6 +50,7 @@ import { safeNextPath } from "../src/lib/safe-next.ts";
 import { signupSurveySchema } from "../src/lib/signup-survey.ts";
 import { unitsSchema } from "../src/lib/validation.ts";
 import { checkFormToken, signFormToken } from "../src/lib/form-token.ts";
+import { isReportableError } from "../src/lib/tracker.ts";
 import { base32Encode, codeAt, matchStep, stepAt } from "../src/lib/totp.ts";
 import { planNewsletterSync } from "../src/lib/newsletter-plan.ts";
 import { NFL_TEAM_ABBR, gradeProp, playerKey } from "../src/lib/odds/props.ts";
@@ -61,6 +63,10 @@ import {
   gradeLine,
   lineLabel,
 } from "../src/lib/odds/markets.ts";
+import { parseSheets, sizeOf } from "../src/lib/sheets/parse.ts";
+import { SHEET_COLUMNS, SHEET_MARKETS } from "../src/lib/sheets/structured.ts";
+import { evPct, gapAt, impliedPct, modelPctAt, startRung } from "../src/lib/sheets/odds.ts";
+import { gradeSheetProp } from "../src/lib/sheets/grade.ts";
 import { LEAGUE_BY_NAME } from "../src/lib/players/catalog.ts";
 import {
   NHL_STAT_NAMES,
@@ -553,6 +559,86 @@ console.log("\nForm tokens (lib/form-token.ts)");
   check(checkFormToken("other-secret", token, t0 + 5000, { minMs: 0, maxMs: 1e12 }) === "invalid", "another key's token is refused");
   check(checkFormToken(key, token.replace(/.$/, (c) => (c === "A" ? "B" : "A")), t0 + 5000, { minMs: 0, maxMs: 1e12 }) === "invalid", "a tampered token is refused");
   check(checkFormToken(key, undefined, t0, { minMs: 0, maxMs: 1e12 }) === "invalid", "no token is refused");
+}
+
+console.log("\nServer errors that become tickets (lib/tracker.ts)");
+{
+  const skew =
+    "Failed to find Server Action. This request might be from an older or newer deployment.\nRead more: https://nextjs.org/docs/messages/failed-to-find-server-action";
+  check(!isReportableError(skew), "a form posted from an older build is not a ticket");
+  check(!isReportableError('Failed to find Server Action "7f00ab". This request might be from an older or newer deployment.'), "nor one with the action id in the message");
+  check(isReportableError("relation \"picks\" does not exist"), "a real server error still is");
+}
+
+console.log("\nKashi's sheets (lib/sheets)");
+{
+  const one = (line, header = "BUF @ ATL  7:00 PM ET", name = "") => parseSheets(`${header}\nPICKS\n  ${line}`, name).sheets[0];
+  const a = one("James Cook (BUF) rushing yards O/U 86.5 -> UNDER P=67% EDGE=+14.6% -110").picks[0];
+  check(a?.player === "James Cook" && a.marketKey === "player_rush_yds" && a.outcome === "Under" && a.point === 86.5 && a.prob === 67 && a.edge === 14.6 && a.price === -110, "format A: a prop with a probability", JSON.stringify(a));
+  const b = one("Kirk Cousins passing yards 230 vs 236.5 Under -111 EDGE=700").picks[0];
+  check(b?.gap === 6.5 && b.edge === 700, "format B: the gap comes from the projection, not from its edge", JSON.stringify(b));
+  const nba = "Memphis Grizzlies @ New Orleans Pelicans  8:10 PM EST";
+  const c = one("Zach Edey three point field goals made under 1.5 +102 edge 0.9", nba).picks[0];
+  check(c?.marketKey === "player_threes" && c.gap === 0.9 && c.price === 102, "format C: a prop", JSON.stringify(c));
+  const under = one("New Orleans Pelicans margin under 4.5 -112 edge 16.8", nba).picks[0];
+  check(under?.outcome === "Memphis Grizzlies" && under.point === -4.5 && under.marketKey === "spreads", "a margin under is the other team's side of the spread", JSON.stringify(under));
+  const over = one("Memphis Grizzlies margin over -4.5 -112 edge 16.8", nba).picks[0];
+  check(over?.outcome === "Memphis Grizzlies" && over.point === -4.5, "a margin over is that team's own spread", JSON.stringify(over));
+  const ml = one("Memphis Grizzlies -176 edge 22.4", nba).picks[0];
+  check(ml?.marketKey === "h2h" && ml.point === null && ml.gap === null, "a bare team and price is its moneyline", JSON.stringify(ml));
+  const phi = "Denver Nuggets @ Philadelphia 76ers  7:10 PM EST";
+  const dog = one("Philadelphia 76ers spread 1.6 vs -6.5 -110 EDGE=+26.6", phi).picks[0];
+  check(dog?.outcome === "Philadelphia 76ers" && dog.point === 6.5 && dog.gap === 8.1 && dog.projection === 1.6, "a predicted margin against the market's is that team with the points", JSON.stringify(dog));
+  const fav = one("Philadelphia 76ers margin 9 vs 4.5 Under -110 EDGE=1", phi).picks[0];
+  check(fav?.outcome === "Denver Nuggets" && fav.point === 4.5, "and under it is the other team's side", JSON.stringify(fav));
+  const flipped = one("Philadelphia 76ers margin over -11.5 -106 edge 32.4", phi).picks[0];
+  check(flipped?.gap === null && sizeOf(flipped) === null && /worth 9\.4 points/.test(flipped.check), "a December spread edge isn't trusted, and what it's worth is said", flipped?.check);
+  check(/other side is better, by 3/.test(one("Philadelphia 76ers margin over -11.5 -106 edge 20", phi).picks[0]?.check), "including when it's worth the other side");
+  check(one("Philadelphia 76ers win -355 1358/2324 EDGE=-25.7", phi).picks.length === 1 && one("Tyrese Maxey (PHI) points 20.2 vs 24.5 Under -125 110/127 EDGE=+26.5", phi).picks[0]?.gap === 4.3, "a model's tally is read past");
+  check(one("Philadelphia 76ers spread Under 9.5 -106 EDGE=15", phi).picks[0]?.outcome === "Denver Nuggets", "spread with a side reads like margin with one");
+  const size = (line) => sizeOf(one(line, nba).picks[0]);
+  check(size("Zach Edey rebounds under 8.5 -110 edge 4.5") > size("Zach Edey steals over 0.5 -110 edge 0.4"), "a small line isn't a big call just for being small");
+  check(one("Zach Edey dunks over 22.5", nba).unparsed.length === 1, "a wording nobody knows is reported, not dropped");
+  check(one("Memphis Grizzlies 114.2", nba).projections.length === 1, "a projected score is not a pick, nor an unread line");
+  const two = parseSheets(`BUF @ ATL  7:00 PM ET\nP\n  James Cook rushing yards over 60.5 -110 edge 5\n${nba}\nP\n  Zach Edey points over 9.5 -110 edge 2`).sheets;
+  check(two.length === 2 && two[0].league === "NFL" && two[1].league === "NBA", "two sheets in one paste, each in its own league");
+  check(parseSheets("CLE @ CHA\n  Zach Edey points over 9.5 -110 edge 2", "oobeebets NBA slate CLE at CHA.txt").sheets[0]?.home === "Charlotte Hornets", "abbreviations read through the file name's league");
+  check(parseSheets("hello").errors.length === 1, "text that is no sheet says so");
+
+  // The structured format, tested through the files Kashi is given.
+  const kashi = (f) => readFileSync(new URL(`../docs/kashi/${f}`, import.meta.url), "utf8");
+  const csv = kashi("example.csv");
+  const good = parseSheets(csv, "example.csv");
+  const allen = good.sheets[0]?.picks.find((p) => p.player === "Jarrett Allen");
+  check(good.errors.length === 0 && good.sheets.length === 2 && good.sheets[0].gameDate === "2026-12-23" && good.sheets[0].picks.length === 5, "the example CSV reads, one sheet a game", good.errors.join(" "));
+  check(allen?.prob === 61 && allen.gap === 1.1 && allen.probAt["6.5"] === 74, "a structured prop keeps its chance, gap and other lines", JSON.stringify(allen));
+  const knicks = good.sheets[0]?.picks.find((p) => p.marketKey === "spreads");
+  check(knicks?.outcome === "New York Knicks" && knicks.point === 2.5 && knicks.gap === 3.6, "a structured spread is the picked team's", JSON.stringify(knicks));
+  const guide = kashi("FORMAT.md");
+  check(parseSheets(/```json\n([\s\S]*?)```/.exec(guide)[1]).sheets.length === 1, "the guide's JSON example reads");
+  check([...SHEET_COLUMNS, ...Object.keys(SHEET_MARKETS)].every((k) => guide.includes(`\`${k}\``)), "the guide names every field and market");
+  check(parseSheets(csv.replaceAll(",", "\t")).sheets.length === 2, "rows copied from a spreadsheet read too");
+  const refuses = (from, to, why) => {
+    const r = parseSheets(csv.replace(from, to), "x.csv");
+    check(r.sheets.length === 0 && r.errors.some((e) => why.test(e)), `refused whole: ${to}`, r.errors.join(" "));
+  };
+  check(parseSheets(csv.replace("Allen,over", "Allen,ovr")).errors.length === 2, "one mistake is reported once, without a second guess at the rest of the bet");
+  refuses(",0.61,", ",61,", /^Row 5: probability .*0\.61/);
+  refuses("Allen,over", "Allen,ovr", /^Row 5: side/);
+  refuses("8.5:0.47", "8.5:0.9", /^Row 5: alternates should fall/);
+  refuses("probability", "probabilty", /and 6 more: there's no field called "probabilty"/);
+  refuses("NYK,CLE,total", "NYK,CLX,total", /^Row 4: home "CLX"/);
+
+  check(Math.abs(impliedPct(-210) - 67.74) < 0.01 && Math.abs(impliedPct(110) - 47.62) < 0.01, "implied chance from American odds");
+  check(Math.abs(modelPctAt(60, -110, -110) - 60) < 1e-9, "the model's chance doesn't move when the price doesn't");
+  check(modelPctAt(60, -110, -250) > 75 && modelPctAt(60, -110, -250) < 85, "an easier line raises the model's chance");
+  check(modelPctAt(60, -110, -250, 71) === 71, "the model's own chance at a line beats the estimate");
+  check(modelPctAt(null, -110, -250) === null, "no probability on the sheet, none invented");
+  check(Math.abs(evPct(50, 100)) < 1e-9, "a coin flip at evens is worth nothing");
+  check(gapAt(1, "Over", 6.5, 5.5) === 2 && gapAt(1, "Under", 6.5, 5.5) === 0 && gapAt(3, "Chiefs", -10.5, -7.5) === 6, "moving a line moves the gap the right way");
+  check(startRung([{ point: 4.5 }, { point: 5.5 }, { point: 7.5 }], 5.5) === 1 && startRung([], 5.5) === -1, "a row opens on the sheet's number");
+  check(gradeSheetProp({ marketKey: "player_rebounds", outcome: "Under", point: 6.5 }, { reb: 5 })?.status === "won", "an NBA prop grades from its box score");
+  check(gradeSheetProp({ marketKey: "player_rebounds", outcome: "Under", point: 6.5 }, { pts: 5 }) === null, "a box score without the stat decides nothing");
 }
 
 console.log("\nNewsletter mirror rules (lib/newsletter-plan.ts)");

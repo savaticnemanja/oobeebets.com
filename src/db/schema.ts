@@ -1557,3 +1557,96 @@ export const providerKeys = pgTable("provider_keys", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
 });
+
+/* ------------------------------------------------------------ Kashi's sheets */
+
+/**
+ * One slate from Kashi's model: a game, and everything his sheet says about it
+ * (lib/sheets). Internal to the admins: nothing here is public until a line is
+ * added to the board, which makes an ordinary pick from the odds feed.
+ *
+ * Re-posting a game within four days makes a newer `version`; `isLatest`
+ * marks the one to use. `gameId` is found from the teams and when it was
+ * posted, since the sheets carry a start time but no date, and stays null
+ * until the feed has the game. The text is kept whole, so a better parser can
+ * read it again.
+ */
+export const sheets = pgTable(
+  "sheets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The Slack file id, when it came from there. */
+    sourceId: text("source_id"),
+    fileName: text("file_name"),
+    league: text("league").notNull(),
+    awayTeam: text("away_team").notNull(),
+    homeTeam: text("home_team").notNull(),
+    gameId: text("game_id").references(() => games.id, { onDelete: "set null" }),
+    startLabel: text("start_label"),
+    postedAt: timestamp("posted_at", { withTimezone: true }).notNull(),
+    version: integer("version").notNull().default(1),
+    isLatest: boolean("is_latest").notNull().default(true),
+    /** The slate day the game is on, when the sheet says (only format S does). */
+    gameDate: date("game_date"),
+    /** Which model or run made it, when the sheet says. */
+    model: text("model"),
+    /** "S" is the structured table; "A", "B" and "C" are text wordings, and say what `edge` means. */
+    format: text("format").notNull(),
+    script: text("script"),
+    projections: text("projections").array().notNull().default(sql`'{}'::text[]`),
+    /** Lines the parser couldn't read, shown to the admin. */
+    unparsed: text("unparsed").array().notNull().default(sql`'{}'::text[]`),
+    raw: text("raw").notNull(),
+    /** sha256 of teams and text: the same sheet pasted twice is one sheet. */
+    contentHash: text("content_hash").notNull(),
+    importedBy: uuid("imported_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("sheets_source_unique").on(t.sourceId),
+    uniqueIndex("sheets_content_unique").on(t.contentHash),
+    index("sheets_posted_idx").on(t.postedAt),
+    index("sheets_matchup_idx").on(t.league, t.awayTeam, t.homeTeam, t.postedAt),
+    index("sheets_game_idx").on(t.gameId),
+  ],
+);
+
+/** One bet on a sheet. The fields mean what they do in lib/sheets/parse.ts. */
+export const sheetPicks = pgTable(
+  "sheet_picks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sheetId: uuid("sheet_id")
+      .notNull()
+      .references(() => sheets.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    category: pickCategoryEnum("category").notNull(),
+    marketKey: text("market_key"),
+    stat: text("stat").notNull(),
+    player: text("player"),
+    outcome: text("outcome").notNull(),
+    point: numeric("point", { precision: 6, scale: 1 }),
+    price: integer("price"),
+    prob: numeric("prob", { precision: 5, scale: 2 }),
+    /** The model's chance at other lines, 0-100 by line. */
+    probAt: jsonb("prob_at").$type<Record<string, number>>(),
+    edge: numeric("edge", { precision: 8, scale: 2 }),
+    projection: numeric("projection", { precision: 7, scale: 2 }),
+    gap: numeric("gap", { precision: 7, scale: 2 }),
+    /** How big a call it is (sizeOf in lib/sheets/parse.ts); only comparable within one market and format. */
+    size: numeric("size", { precision: 8, scale: 2 }),
+    section: text("section"),
+    raw: text("raw").notNull(),
+    /** How it came out at the sheet's own line, and the number it came out at (lib/sheets/results.ts). */
+    result: pickStatusEnum("result"),
+    resultValue: numeric("result_value", { precision: 7, scale: 1 }),
+    /** Why an admin should read `raw` before using this one. */
+    checkNote: text("check_note"),
+    /** The pick on the board made from it, if any. */
+    pickId: uuid("pick_id").references(() => picks.id, { onDelete: "set null" }),
+  },
+  (t) => [uniqueIndex("sheet_picks_position_unique").on(t.sheetId, t.position), index("sheet_picks_pick_idx").on(t.pickId), index("sheet_picks_player_idx").on(t.player)],
+);
+
+export type Sheet = typeof sheets.$inferSelect;
+export type SheetPick = typeof sheetPicks.$inferSelect;

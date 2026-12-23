@@ -49,6 +49,26 @@ The `oobee-admin` skill (`.claude/skills/oobee-admin/SKILL.md`) teaches Claude
 to use the API. The keys page shows the one-line install, and the site serves
 that same file at `/api/admin/v1/skill`.
 
+## Kashi's sheets
+
+`/admin/sheets` holds the bets Kashi's model likes. The way to send them is one
+table, a row per bet, with an API key: `docs/kashi/` has the format, an example
+and a script to hand over, and it's `sheets.push` on the admin API. His older
+text files still load, on the page or through `sheets.import`. Each is matched to its
+game in the odds feed; an admin moves a line along what the books offer and
+adds it to the board. The table is read by `src/lib/sheets/structured.ts` and the
+text by `parse.ts` beside it; a line of text it doesn't know is shown on the page as unread.
+
+The page has a view per night and a track record over all of them. "Strength"
+ranks a bet against his others on the same market and in the same format, since
+his own edge figure changed meaning twice (`sizeOf` in `parse.ts`). Past bets
+are graded from the players' game logs (`results.ts`), which needs the
+BALLDONTLIE key; that never touches picks on the board.
+
+`npm run sheets:import -- <folder>` loads a Slack export (`raw/*.txt` and
+`data/files.jsonl`); add `--reread` after changing the parser. `npm run db:seed:demo` fills a local database with made-up
+activity, those sheets included; see the top of `src/db/seed-demo.ts`.
+
 ## Checks, locally
 
 ```sh

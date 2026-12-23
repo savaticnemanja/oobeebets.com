@@ -96,6 +96,19 @@ Never invent a result. Settle from the `feedScore` that `settle.queue` gives, fr
 
 **Build a slate.** Call `slate` for the day (is it published? what's on it?), then `odds.games` for that day. Find the lines the user means, and confirm the matching selection (team, number and price) if there's any doubt. Create each pick with the user's units, confidence and write-up. Show the board with `slate` again. Publish only on a clear yes.
 
+**Load Kashi's sheets.** Kashi's model says which bets it likes; admins work from them at `/admin/sheets`. Loading needs no confirmation: nothing is public until someone puts a bet on a slate and publishes it.
+1. *A CSV or JSON table with one row per bet* (columns like `date, league, away, home, market, player, side, line, odds, projection, probability`): turn it into `sheets.push` `bets`. The catalog has every field. Send it with `"dryRun": true` first, show the user what it says, then send it for real. Send a whole night in one call.
+2. *His old text slates* (`New York Knicks @ Cleveland Cavaliers  7:10 PM EST`, then lines like `Jarrett Allen rebounds over 7.5 -122 edge 1`): send each file's text unchanged to `sheets.import`, leading spaces included, with its file name as `name`, and `sourceId` and `postedAt` when you know them. At most about 100 files a call.
+3. **Never fill in a number the sheet doesn't have.** No probability on it means no `probability`: don't work one out from the odds or the edge. If a value is unclear, ask.
+4. A push is all or nothing. If it's refused, report every row named in `fieldErrors` and let the user fix the source. Don't drop bad rows to get the rest in unless they say so.
+5. Report what was added, what was already there, and any game or player it didn't recognise, with the link `/admin/sheets`.
+
+**"What does Kashi like tonight?"** `sheets.list` gives one night (the next with a game to play, unless you pass `night`). Lead with the highest `strength`: how big the call is against his others on that market, **not** how likely it is to win. Say what he expects (`projection`, or the line plus or minus `gap`) against the line, and mention `change` (what his re-post changed) and any `check` warning. Never rank by `edge`: its meaning changed over time.
+
+**"How is Kashi doing?"** `sheets.record`, with `league` or `days` to narrow it, and `sheets.player` for one player. If `results.waiting` isn't 0, some past bets have no result yet: offer `sheets.results`, which fetches fifty players a call. With few results, say so rather than quoting a rate.
+
+**Put sheet bets on the board.** Call `sheets.list`. Each bet's `ladder` is every line on offer now, with `lineId` and `price`; if it's empty for a game still to play, `sheets.odds` fetches them (it spends odds credits, up to about 19 a game, so say so first). `prob` and `probAt` are the model's chances in percent; a price's implied chance is not the model's. Agree the bets, lines and units with the user, then `sheets.add`.
+
 **Settle results.** Call `settle.queue` (tab `due`, then `community`). For each item, propose a result with its basis (the `feedScore`, or the source you checked). After one confirmation for the batch, settle each item and report any that were refused.
 
 **Moderation.** Call `reports` and read the post text and reason. Recommend `removed` or `dismissed` for each, then act on the user's decision. For a repeat offender, look them up with `user` and recommend a suspension, but don't suspend without a yes.

@@ -77,12 +77,21 @@ export const LEAGUE_CONFIG: Record<
 const ALT_SUFFIX = "_alternate";
 
 /**
+ * Other spreads and totals for a game: the provider names these the other way
+ * round from the prop ladders. Fetched only for Kashi's sheets, where an admin
+ * moves a line (ensureGameAlternates in ./sync).
+ */
+export const ALT_GAME_MARKETS = ["alternate_spreads", "alternate_totals"] as const;
+const ALT_PREFIX = "alternate_";
+
+/**
  * The market an alternate line belongs to: "player_rush_yds_alternate" is
  * still Rushing Yards. Lines keep the provider key (so the main line stays
  * findable), but a selection is frozen under the base key, so grading and
  * labels never need to know a leg came off the ladder.
  */
 export function baseMarket(key: string): string {
+  if ((ALT_GAME_MARKETS as readonly string[]).includes(key)) return key.slice(ALT_PREFIX.length);
   return key.endsWith(ALT_SUFFIX) ? key.slice(0, -ALT_SUFFIX.length) : key;
 }
 
@@ -148,11 +157,12 @@ export function marketLabel(key: string): string {
 
 /** The board a line belongs on. */
 export function marketCategory(key: string): PickCategory {
-  return isGameMarket(key) ? "game" : "prop";
+  return isGameMarket(baseMarket(key)) ? "game" : "prop";
 }
 
 /** The picks.market enum value a line is stored under. */
-export function marketEnum(key: string): Market {
+export function marketEnum(rawKey: string): Market {
+  const key = baseMarket(rawKey);
   if (key === "h2h") return "moneyline";
   if (key === "spreads") return "spread";
   if (key === "totals") return "total";
@@ -180,9 +190,10 @@ function signed(n: number): string {
  */
 export function lineLabel(l: LineFacts): string {
   const point = l.point === null ? null : Number(l.point);
-  if (l.marketKey === "h2h") return `${l.outcome} ML`;
-  if (l.marketKey === "spreads") return `${l.outcome} ${point === null ? "" : signed(point)}`.trim();
-  if (l.marketKey === "totals") return `${l.outcome} ${point ?? ""}`.trim();
+  const market = baseMarket(l.marketKey);
+  if (market === "h2h") return `${l.outcome} ML`;
+  if (market === "spreads") return `${l.outcome} ${point === null ? "" : signed(point)}`.trim();
+  if (market === "totals") return `${l.outcome} ${point ?? ""}`.trim();
   if (l.marketKey === "player_anytime_td") {
     return l.outcome === "No" ? `${l.player} No TD` : `${l.player} Anytime TD`;
   }

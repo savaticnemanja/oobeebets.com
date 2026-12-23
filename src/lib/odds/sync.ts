@@ -5,7 +5,7 @@ import { games, lines, oddsSync, picks, selections } from "@/db/schema";
 import { addDays, zonedTimeToUtc } from "@/lib/slate-date";
 import { claim, release } from "@/lib/sync-claim";
 import { getProviderKey } from "@/lib/provider-keys";
-import { FEED_LEAGUES, GAME_MARKETS, LEAGUE_CONFIG, SCORES_SPORT_KEYS, type FeedLeague } from "./markets";
+import { ALT_GAME_MARKETS, FEED_LEAGUES, GAME_MARKETS, LEAGUE_CONFIG, SCORES_SPORT_KEYS, type FeedLeague } from "./markets";
 
 /**
  * Pulling the feed from The Odds API into games / lines, and final scores
@@ -304,6 +304,19 @@ export async function ensureUpcomingOdds(days: number): Promise<void> {
 
 /** Player props for one game — fetched only when somebody opens its props. */
 export async function ensureGameProps(gameId: string): Promise<void> {
+  await ensureEventMarkets(gameId, "props", (c) => [...c.propMarkets, ...c.altPropMarkets]);
+}
+
+/** The other spreads and totals on one game (2 credits), for moving a line on Kashi's sheets. */
+export async function ensureGameAlternates(gameId: string): Promise<void> {
+  await ensureEventMarkets(gameId, "alts", () => ALT_GAME_MARKETS);
+}
+
+async function ensureEventMarkets(
+  gameId: string,
+  slice: "props" | "alts",
+  marketsFor: (config: (typeof LEAGUE_CONFIG)[FeedLeague]) => readonly string[],
+): Promise<void> {
   if (!(await feedConfigured())) return;
   const [game] = await db.select().from(games).where(eq(games.id, gameId)).limit(1);
   if (!game || game.commenceTime.getTime() <= Date.now()) return;
@@ -318,17 +331,18 @@ export async function ensureGameProps(gameId: string): Promise<void> {
     .limit(1);
   if (quota?.left != null && quota.left < PROPS_CREDIT_FLOOR()) return;
 
-  const key = `props:${gameId}`;
+  const markets = marketsFor(config);
+  const key = `${slice}:${gameId}`;
   if (!(await claim(key, PROPS_TTL_MIN()))) return;
   try {
     const event = await call<ApiEvent>(`/sports/${config.sportKey}/events/${gameId}/odds`, {
-      markets: [...config.propMarkets, ...config.altPropMarkets].join(","),
+      markets: markets.join(","),
       bookmakers: bookmakers(),
       oddsFormat: "american",
       dateFormat: "iso",
     });
-    await writeLines(event, [...config.propMarkets, ...config.altPropMarkets]);
-    await db.update(games).set({ propsSyncedAt: new Date() }).where(eq(games.id, gameId));
+    await writeLines(event, markets);
+    if (slice === "props") await db.update(games).set({ propsSyncedAt: new Date() }).where(eq(games.id, gameId));
   } catch (err) {
     await release(key, PROPS_TTL_MIN(), err);
   }

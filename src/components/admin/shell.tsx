@@ -19,6 +19,7 @@ import {
   Menu,
   MessageSquareText,
   RadioTower,
+  Sheet,
   TicketCheck,
   Users,
   X,
@@ -62,6 +63,7 @@ const NAV: { label?: string; items: NavItem[] }[] = [
   {
     label: "Board",
     items: [
+      { href: "/admin/sheets", label: "Kashi's sheets", icon: Sheet },
       { href: "/admin/slate", label: "Publish slate", icon: CalendarCheck },
       { href: "/admin/settle", label: "Settle", icon: CircleCheckBig, badge: "settle", attention: true },
     ],

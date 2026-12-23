@@ -116,6 +116,7 @@ const PROMPTS = [
   "What needs my attention on oobee today?",
   "Settle the picks that are waiting, from the final scores.",
   "Put Chiefs −3 on Sunday's slate at 2 units, 70% confidence, with a short write-up.",
+  "Load tonight's bets from slate.csv into Kashi's sheets.",
   "Go through the open reports and dismiss the ones that aren't really abuse.",
   "Invite the next five confirmed people on the waitlist.",
 ];

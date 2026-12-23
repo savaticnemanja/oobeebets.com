@@ -161,7 +161,10 @@ export async function dispatch(request: Request, name: string, method: "GET" | "
   if ("response" in body) return body.response;
   const parsed = o.input.safeParse(body.input);
   if (!parsed.success) {
-    return refuse(400, parsed.error.issues[0]?.message ?? "Check the parameters", { fieldErrors: fieldErrors(parsed.error) });
+    const first = parsed.error.issues[0];
+    // Inside a list, "is missing" alone doesn't say which entry.
+    const where = first && first.path.length > 1 ? `${first.path.join(".")} ` : "";
+    return refuse(400, first ? `${where}${first.message}` : "Check the parameters", { fieldErrors: fieldErrors(parsed.error) });
   }
 
   try {
